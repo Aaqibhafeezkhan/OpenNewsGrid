@@ -1,0 +1,32 @@
+name: Feature request
+description: Suggest a focused improvement to news discovery or the contributor experience.
+title: "enhancement: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: "Search existing issues before proposing a new feature. Keep the request focused on one user problem."
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem should this solve?
+      description: Describe the user need or limitation.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Explain what you would like OpenNewsGrid to do.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Optional approaches or trade-offs.
+  - type: textarea
+    id: scope
+    attributes:
+      label: Additional context
+      description: Links, examples, or relevant routes. Do not include credentials or private data.
