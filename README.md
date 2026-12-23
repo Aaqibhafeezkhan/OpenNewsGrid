@@ -1,6 +1,6 @@
-# Global News Daily
+# OpenNewsGrid
 
-A comprehensive, real-time global news aggregation platform built with Next.js 15, TypeScript, and Tailwind CSS. Aggregates news from 300+ international sources via RSS feeds, news APIs, and web crawlers.
+A real-time global news aggregation platform built with Next.js 15, TypeScript, and Tailwind CSS. It brings together coverage from 300+ international sources through RSS feeds, news APIs, and web crawlers.
 
 ## Features
 
@@ -236,6 +236,11 @@ Set in Vercel dashboard:
 ## Contributing
 
 Bug fixes, accessibility improvements, tests, documentation, and carefully validated news sources are welcome. See the [contribution guide](CONTRIBUTING.md) for local setup and project conventions.
+
+Choose a task from the live, open and unassigned contributor queues:
+
+- [Good first issues](https://github.com/Aaqibhafeezkhan/OpenNewsGrid/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+first+issue%22)
+- [Help wanted](https://github.com/Aaqibhafeezkhan/OpenNewsGrid/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22help+wanted%22)
 
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Security Policy](SECURITY.md)
