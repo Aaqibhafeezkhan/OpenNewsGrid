@@ -12,7 +12,7 @@ interface NewsGridProps {
   stories?: AggregatedStory[];
   isLoading?: boolean;
   hasMore?: boolean;
-  onLoadMore?: () => void;
+  onLoadMore?: () => void | Promise<void>;
   variant?: "default" | "compact" | "horizontal";
   columns?: 1 | 2 | 3 | 4;
   showFeatured?: boolean;
@@ -36,7 +36,8 @@ export function NewsGrid({
   columns = 3,
   showFeatured = true,
 }: NewsGridProps) {
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreState, setLoadMoreState] = useState<"idle" | "loading" | "error">("idle");
+  const loadingMore = loadMoreState === "loading";
 
   const items = stories
     ? stories.filter(isRenderableStory)
@@ -61,9 +62,13 @@ export function NewsGrid({
 
   const handleLoadMore = async () => {
     if (!onLoadMore || loadingMore) return;
-    setLoadingMore(true);
-    await onLoadMore();
-    setLoadingMore(false);
+    setLoadMoreState("loading");
+    try {
+      await onLoadMore();
+      setLoadMoreState("idle");
+    } catch {
+      setLoadMoreState("error");
+    }
   };
 
   const getGridClasses = () => {
@@ -136,7 +141,12 @@ export function NewsGrid({
       )}
 
       {hasMore && onLoadMore && (
-        <div className="flex justify-center pt-8">
+        <div className="flex flex-col items-center gap-2 pt-8">
+          {loadMoreState === "error" && (
+            <p role="alert" className="text-sm text-gray-600 dark:text-gray-400">
+              Could not load more news. Please try again.
+            </p>
+          )}
           <button
             onClick={handleLoadMore}
             disabled={loadingMore}

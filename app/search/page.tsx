@@ -30,7 +30,7 @@ function SearchContent() {
   }, [initialQuery]);
 
   const performSearch = async (searchQuery: string, pageNum: number) => {
-    setIsLoading(true);
+    if (pageNum === 1) setIsLoading(true);
     try {
       const results = await searchNews(searchQuery, filters, pageNum, 20);
       if (pageNum === 1) {
@@ -42,8 +42,9 @@ function SearchContent() {
       setPage(pageNum);
     } catch (error) {
       console.error("Search error:", error);
+      if (pageNum > 1) throw error;
     } finally {
-      setIsLoading(false);
+      if (pageNum === 1) setIsLoading(false);
     }
   };
 
@@ -59,7 +60,7 @@ function SearchContent() {
   };
 
   const handleLoadMore = () => {
-    performSearch(query, page + 1);
+    return performSearch(query, page + 1);
   };
 
   const updateFilter = (key: keyof NewsFilters, value: string | undefined) => {
