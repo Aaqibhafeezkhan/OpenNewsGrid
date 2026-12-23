@@ -235,14 +235,15 @@ Set in Vercel dashboard:
 
 ## Contributing
 
-1. Fork the repository
-2. Create a feature branch
-3. Add RSS feeds or improve aggregation
-4. Submit a pull request
+Bug fixes, accessibility improvements, tests, documentation, and carefully validated news sources are welcome. See the [contribution guide](CONTRIBUTING.md) for local setup and project conventions.
+
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Security Policy](SECURITY.md)
+- [License](LICENSE)
 
 ## License
 
-MIT License - feel free to use for personal or commercial projects.
+Released under the MIT License. See [LICENSE](LICENSE) for the full text.
 
 ## Credits
 
