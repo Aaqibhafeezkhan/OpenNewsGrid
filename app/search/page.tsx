@@ -29,10 +29,14 @@ function SearchContent() {
     }
   }, [initialQuery]);
 
-  const performSearch = async (searchQuery: string, pageNum: number) => {
+  const performSearch = async (
+    searchQuery: string,
+    pageNum: number,
+    searchFilters: NewsFilters = filters
+  ) => {
     setIsLoading(true);
     try {
-      const results = await searchNews(searchQuery, filters, pageNum, 20);
+      const results = await searchNews(searchQuery, searchFilters, pageNum, 20);
       if (pageNum === 1) {
         setArticles(results);
       } else {
@@ -66,7 +70,7 @@ function SearchContent() {
     const newFilters = { ...filters, [key]: value || undefined };
     setFilters(newFilters);
     if (query) {
-      performSearch(query, 1);
+      performSearch(query, 1, newFilters);
     }
   };
 
@@ -200,6 +204,19 @@ function SearchContent() {
                       {COUNTRIES.find((c) => c.code === filters.country)?.name}
                       <button
                         onClick={() => updateFilter("country", undefined)}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  )}
+                  {filters.language && (
+                    <span className="inline-flex items-center gap-1 px-2 py-1 bg-primary/10 text-primary rounded text-sm">
+                      {LANGUAGES.find((lang) => lang.code === filters.language)
+                        ?.name ?? filters.language}
+                      <button
+                        type="button"
+                        aria-label="Remove language filter"
+                        onClick={() => updateFilter("language", undefined)}
                       >
                         <X className="h-3 w-3" />
                       </button>
