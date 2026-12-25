@@ -51,3 +51,18 @@ export function getSourceFavicon(sourceUrl: string): string | null {
     return null;
   }
 }
+
+
+export function parseArticleUrl(value: string | null | undefined): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+
+  try {
+    const parsed = new URL(value.trim());
+    if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname) {
+      return null;
+    }
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}

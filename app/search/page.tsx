@@ -12,8 +12,10 @@ import { CATEGORIES, COUNTRIES, LANGUAGES } from "@/lib/constants";
 function SearchContent() {
   const searchParams = useSearchParams();
   const initialQuery = searchParams.get("q") || "";
+  const initialSort = searchParams.get("sort") === "relevance" ? "relevance" : "latest";
 
   const [query, setQuery] = useState(initialQuery);
+  const [sortBy, setSortBy] = useState<"latest" | "relevance">(initialSort);
   const [articles, setArticles] = useState<NewsArticle[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [filters, setFilters] = useState<NewsFilters>({});
@@ -33,10 +35,16 @@ function SearchContent() {
     searchQuery: string,
     pageNum: number,
     searchFilters: NewsFilters = filters,
+    searchSort: "latest" | "relevance" = sortBy,
   ) => {
     if (pageNum === 1) setIsLoading(true);
     try {
-      const results = await searchNews(searchQuery, searchFilters, pageNum, 20);
+      const results = await searchNews(
+        searchQuery,
+        { ...searchFilters, sortBy: searchSort === "relevance" ? "relevance" : "publishedAt" },
+        pageNum,
+        20,
+      );
       if (pageNum === 1) {
         setArticles(results);
       } else {
@@ -54,25 +62,36 @@ function SearchContent() {
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    if (query.trim()) {
-      performSearch(query, 1);
-      // Update URL
+    const trimmedQuery = query.trim();
+    if (trimmedQuery) {
+      performSearch(trimmedQuery, 1, filters, sortBy);
       const url = new URL(window.location.href);
-      url.searchParams.set("q", query);
+      url.searchParams.set("q", trimmedQuery);
+      url.searchParams.set("sort", sortBy);
       window.history.pushState({}, "", url);
     }
   };
 
   const handleLoadMore = () => {
-    return performSearch(query, page + 1);
+    return performSearch(query, page + 1, filters, sortBy);
   };
 
   const updateFilter = (key: keyof NewsFilters, value: string | undefined) => {
     const newFilters = { ...filters, [key]: value || undefined };
     setFilters(newFilters);
     if (query) {
-      performSearch(query, 1, newFilters);
+      performSearch(query, 1, newFilters, sortBy);
     }
+  };
+
+  const handleSortChange = (nextSort: "latest" | "relevance") => {
+    setSortBy(nextSort);
+    setPage(1);
+    if (query.trim()) performSearch(query.trim(), 1, filters, nextSort);
+
+    const url = new URL(window.location.href);
+    url.searchParams.set("sort", nextSort);
+    window.history.pushState({}, "", url);
   };
 
   return (
@@ -242,6 +261,20 @@ function SearchContent() {
                   ? "Searching..."
                   : `${articles.length} results for "${query}"`}
               </h2>
+              {query.trim() && (
+                <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+                  Sort by
+                  <select
+                    aria-label="Sort search results"
+                    value={sortBy}
+                    onChange={(event) => handleSortChange(event.target.value as "latest" | "relevance")}
+                    className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+                  >
+                    <option value="latest">Latest</option>
+                    <option value="relevance">Relevance</option>
+                  </select>
+                </label>
+              )}
             </div>
             <NewsGrid
               articles={articles}

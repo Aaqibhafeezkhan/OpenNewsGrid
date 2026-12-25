@@ -6,6 +6,8 @@ import { isValidHttpUrl } from "./url-utils";
 
 const CACHE_TTL = 5 * 60 * 1000;
 const MAX_FEEDS = 60;
+const MAX_PAGE_SIZE = 50;
+const MAX_FETCH_WINDOW = 500;
 
 export function normalizeArticleUrl(url: string): string {
   try {
@@ -121,14 +123,21 @@ class NewsAggregator {
   }
 
   async fetchAllSources(filters: NewsFilters = {}, page = 1, pageSize = 20): Promise<NewsArticle[]> {
+    const pageNumber = Number.isFinite(page) ? Math.max(1, Math.floor(page)) : 1;
+    const boundedPageSize = Number.isFinite(pageSize)
+      ? Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(pageSize)))
+      : 20;
+    const requestedWindow = pageNumber * boundedPageSize;
+    if (requestedWindow > MAX_FETCH_WINDOW) return [];
+
     let articles: NewsArticle[];
 
     if (filters.country) {
-      articles = await this.fetchRSSByCountry(filters.country, Math.max(pageSize * 3, 30));
+      articles = await this.fetchRSSByCountry(filters.country, requestedWindow);
     } else if (filters.category) {
-      articles = await this.fetchRSSFeeds(filters.category, Math.max(pageSize * 3, 30));
+      articles = await this.fetchRSSFeeds(filters.category, requestedWindow);
     } else {
-      articles = await this.fetchRSSFeeds(undefined, Math.max(pageSize * 3, 30));
+      articles = await this.fetchRSSFeeds(undefined, requestedWindow);
     }
 
     if (filters.language) {
@@ -158,12 +167,26 @@ class NewsAggregator {
     if (filters.sortBy === "relevance" && filters.query) {
       const queryTerms = filters.query.toLowerCase().split(/\s+/).filter(Boolean);
       articles = articles.sort((a, b) => {
-        const score = (article: NewsArticle) => queryTerms.reduce((total, term) => total + (article.title.toLowerCase().includes(term) ? 2 : 0) + (article.description.toLowerCase().includes(term) ? 1 : 0), 0);
-        return score(b) - score(a);
+        const score = (article: NewsArticle) => queryTerms.reduce(
+          (total, term) => total
+            + (article.title.toLowerCase().includes(term) ? 2 : 0)
+            + (article.description.toLowerCase().includes(term) ? 1 : 0),
+          0,
+        );
+        const scoreDifference = score(b) - score(a);
+        if (scoreDifference !== 0) return scoreDifference;
+
+        const dateDifference = new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
+        if (dateDifference !== 0) return dateDifference;
+
+        const sourceDifference = a.source.id.localeCompare(b.source.id);
+        if (sourceDifference !== 0) return sourceDifference;
+
+        return normalizeArticleUrl(a.url).localeCompare(normalizeArticleUrl(b.url));
       });
     }
 
-    return paginate(cleanArticles(articles), page, pageSize);
+    return paginate(cleanArticles(articles), pageNumber, boundedPageSize);
   }
 
   async getBreakingNews(limit = 10): Promise<NewsArticle[]> {

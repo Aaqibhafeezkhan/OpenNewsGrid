@@ -7,6 +7,7 @@ import Link from "next/link";
 import { ArticleSkeleton } from "@/components/skeletons";
 import { ArrowLeft, ExternalLink, Share2, Clock, Calendar, Globe, Bookmark, ChevronRight } from "lucide-react";
 import { formatDate, formatTimeAgo, estimateReadTime, getFlagEmoji } from "@/lib/utils";
+import { parseArticleUrl } from "@/lib/url-utils";
 
 interface ArticleData {
   title: string;
@@ -40,9 +41,14 @@ function ArticleContent() {
       return;
     }
 
+    const url = parseArticleUrl(articleUrl);
+    if (!url) {
+      setError("Invalid article URL");
+      setIsLoading(false);
+      return;
+    }
+
     try {
-      const url = decodeURIComponent(articleUrl);
-      new URL(url);
       const title = getParam(searchParams, "title", "Article");
       const description = getParam(searchParams, "description", "");
       const imageUrl = getParam(searchParams, "image", "https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=1200&q=85");
