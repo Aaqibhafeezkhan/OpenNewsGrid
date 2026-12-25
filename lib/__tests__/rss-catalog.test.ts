@@ -1,4 +1,4 @@
-import { GLOBAL_RSS_FEEDS } from "../rss-aggregator";
+import { ALL_RSS_FEEDS, GLOBAL_RSS_FEEDS } from "../rss-aggregator";
 
 const ASIA_COUNTRIES = new Set([
   "jp", "cn", "in", "kr", "id", "th", "vn", "ph", "my", "sg", "bd", "pk",
@@ -37,7 +37,7 @@ describe("RSS source catalog", () => {
     );
     if (!feed) throw new Error("Joho no Todai feed is missing");
 
-    const asiaCandidates = GLOBAL_RSS_FEEDS.filter((candidate) =>
+    const asiaCandidates = ALL_RSS_FEEDS.filter((candidate) =>
       ASIA_COUNTRIES.has(candidate.source.country),
     );
     expect(asiaCandidates.slice(0, 20)).toContain(feed);
