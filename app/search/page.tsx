@@ -3,6 +3,7 @@
 import { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { NewsGrid } from "@/components/news-grid";
+import { SkipLink } from "@/components/skip-link";
 import { NewsCardSkeleton } from "@/components/skeletons";
 import { searchNews } from "@/lib/news-aggregator";
 import { NewsArticle, NewsFilters } from "@/types";
@@ -22,6 +23,7 @@ function SearchContent() {
   const [showFilters, setShowFilters] = useState(false);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
+  const [searchError, setSearchError] = useState(false);
 
   useEffect(() => {
     if (initialQuery) {
@@ -37,7 +39,10 @@ function SearchContent() {
     searchFilters: NewsFilters = filters,
     searchSort: "latest" | "relevance" = sortBy,
   ) => {
-    if (pageNum === 1) setIsLoading(true);
+    if (pageNum === 1) {
+      setIsLoading(true);
+      setSearchError(false);
+    }
     try {
       const results = await searchNews(
         searchQuery,
@@ -52,9 +57,12 @@ function SearchContent() {
       }
       setHasMore(results.length === 20);
       setPage(pageNum);
+      return results.length;
     } catch (error) {
       console.error("Search error:", error);
       if (pageNum > 1) throw error;
+      setSearchError(true);
+      return 0;
     } finally {
       if (pageNum === 1) setIsLoading(false);
     }
@@ -95,7 +103,10 @@ function SearchContent() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
+    <div className="relative min-h-screen bg-gray-50 dark:bg-gray-900">
+      <SkipLink href="#search-results" className="focus:absolute">
+        Skip to search results
+      </SkipLink>
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
         {/* Search Header */}
         <div className="mb-8">
@@ -253,6 +264,13 @@ function SearchContent() {
         </div>
 
         {/* Results */}
+        <section
+          id="search-results"
+          tabIndex={-1}
+          aria-label="Search results"
+          aria-busy={isLoading && page === 1}
+          className="focus:outline-none"
+        >
         {query ? (
           <>
             <div className="flex items-center justify-between mb-6">
@@ -276,11 +294,17 @@ function SearchContent() {
                 </label>
               )}
             </div>
+            {searchError && (
+              <p role="alert" className="mb-6 text-sm text-gray-600 dark:text-gray-400">
+                Search could not be completed. Please try again.
+              </p>
+            )}
             <NewsGrid
               articles={articles}
               isLoading={isLoading && page === 1}
               hasMore={hasMore}
               onLoadMore={handleLoadMore}
+              announceResults
               variant="default"
               columns={3}
               showFeatured={false}
@@ -294,6 +318,7 @@ function SearchContent() {
             </p>
           </div>
         )}
+        </section>
       </div>
     </div>
   );
