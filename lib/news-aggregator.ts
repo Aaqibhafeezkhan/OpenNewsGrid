@@ -90,13 +90,13 @@ function paginate<T>(items: T[], page: number, limit: number): T[] {
 }
 
 class NewsAggregator {
-  async fetchRSSFeeds(category?: string, limit = 100): Promise<NewsArticle[]> {
-    const cacheKey = generateCacheKey("live-rss", { category, limit });
+  async fetchRSSFeeds(category?: string, limit = 100, limitPerFeed = 5): Promise<NewsArticle[]> {
+    const cacheKey = generateCacheKey("live-rss", { category, limit, limitPerFeed });
     const cached = globalCache.get<NewsArticle[]>(cacheKey);
     if (cached) return cached;
 
     const articles = cleanArticles(
-      await rssAggregator.fetchAllFeeds(category, 5, MAX_FEEDS),
+      await rssAggregator.fetchAllFeeds(category, limitPerFeed, MAX_FEEDS),
     ).slice(0, limit);
 
     globalCache.set(cacheKey, articles, CACHE_TTL);
@@ -107,13 +107,13 @@ class NewsAggregator {
     return cleanArticles(await rssAggregator.fetchByRegion(regionId, limit)).slice(0, limit);
   }
 
-  async fetchRSSByCountry(countryCode: string, limit = 30): Promise<NewsArticle[]> {
-    const cacheKey = `live-rss-country:${countryCode}:${limit}`;
+  async fetchRSSByCountry(countryCode: string, limit = 30, limitPerFeed = 5): Promise<NewsArticle[]> {
+    const cacheKey = `live-rss-country:${countryCode}:${limit}:${limitPerFeed}`;
     const cached = globalCache.get<NewsArticle[]>(cacheKey);
     if (cached) return cached;
 
     const feeds = ALL_RSS_FEEDS.filter((feed) => feed.source.country === countryCode).slice(0, 20);
-    const results = await Promise.allSettled(feeds.map((feed) => rssAggregator.fetchFeed(feed, 5)));
+    const results = await Promise.allSettled(feeds.map((feed) => rssAggregator.fetchFeed(feed, limitPerFeed)));
     const articles = cleanArticles(
       results.flatMap((result) => (result.status === "fulfilled" ? result.value : [])),
     ).slice(0, limit);
@@ -130,16 +130,28 @@ class NewsAggregator {
     const requestedWindow = pageNumber * boundedPageSize;
     if (requestedWindow > MAX_FETCH_WINDOW) return [];
 
-    // The window holds the newest articles, so a date range has to look past the first pages of it.
-    const fetchWindow = filters.from || filters.to ? MAX_FETCH_WINDOW : requestedWindow;
+    // A date range searches the full bounded window, so request enough items per feed to fill it.
+    const hasDateRange = Boolean(filters.from || filters.to);
+    const fetchWindow = hasDateRange ? MAX_FETCH_WINDOW : requestedWindow;
+    const matchingFeedCount = filters.country
+      ? Math.min(20, ALL_RSS_FEEDS.filter((feed) => feed.source.country === filters.country).length)
+      : Math.min(
+          MAX_FEEDS,
+          (filters.category && filters.category !== "general"
+            ? ALL_RSS_FEEDS.filter((feed) => feed.source.category === filters.category)
+            : ALL_RSS_FEEDS).length,
+        );
+    const limitPerFeed = hasDateRange
+      ? Math.ceil(fetchWindow / Math.max(1, matchingFeedCount))
+      : 5;
     let articles: NewsArticle[];
 
     if (filters.country) {
-      articles = await this.fetchRSSByCountry(filters.country, fetchWindow);
+      articles = await this.fetchRSSByCountry(filters.country, fetchWindow, limitPerFeed);
     } else if (filters.category) {
-      articles = await this.fetchRSSFeeds(filters.category, fetchWindow);
+      articles = await this.fetchRSSFeeds(filters.category, fetchWindow, limitPerFeed);
     } else {
-      articles = await this.fetchRSSFeeds(undefined, fetchWindow);
+      articles = await this.fetchRSSFeeds(undefined, fetchWindow, limitPerFeed);
     }
 
     if (filters.language) {
