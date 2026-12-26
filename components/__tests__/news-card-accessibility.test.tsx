@@ -19,9 +19,9 @@ const article: NewsArticle = {
 
 it("gives each story a named link with a visible keyboard-focus indicator", () => {
   const markup = renderToStaticMarkup(<NewsCard article={article} />);
-  expect(markup).toContain('aria-label="Read story: ' + article.title + '"');
+  expect(markup).toContain('aria-label="Read article: ' + article.title + '"');
   expect(markup).toContain('href="' + getArticleHref(article) + '"');
-  expect(markup).toContain("focus-visible:ring-4");
+  expect(markup).toContain("focus-visible:ring-2");
   expect(markup).toContain("focus-visible:outline-none");
   expect(markup).toContain("<h3");
 });

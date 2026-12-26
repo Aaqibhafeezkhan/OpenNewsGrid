@@ -1,7 +1,7 @@
 import { AggregatedStory, NewsArticle, NewsFilters } from "@/types";
 import { globalCache, generateCacheKey } from "./cache";
 import { calculateSimilarity, estimateReadTime, extractKeywords, generateId } from "./utils";
-import { ALL_RSS_FEEDS, mapWithConcurrency, rssAggregator } from "./rss-aggregator";
+import { ALL_RSS_FEEDS, rssAggregator } from "./rss-aggregator";
 import { isValidHttpUrl } from "./url-utils";
 
 const CACHE_TTL = 5 * 60 * 1000;
