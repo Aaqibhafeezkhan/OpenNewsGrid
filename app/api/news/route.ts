@@ -29,7 +29,7 @@ export async function GET(request: Request) {
     const country = searchParams.get("country") || undefined;
     const language = searchParams.get("language") || undefined;
 
-    if (!["breaking", "top", "search", "category"].includes(action)) {
+    if (!["health", "breaking", "top", "search", "category"].includes(action)) {
       return NextResponse.json({ success: false, error: "Unsupported action" }, { status: 400 });
     }
 

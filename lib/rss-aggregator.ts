@@ -4471,7 +4471,6 @@ const MAX_FAILURES_BEFORE_OPEN = 3;
 const BASE_COOLDOWN_MS = 30_000;
 const MAX_COOLDOWN_MS = 15 * 60_000;
 const sourceHealth = new Map<string, MutableRSSSourceHealth>();
-const inFlightRequests = new Map<string, InFlightFeedRequest>();
 
 class RSSFeedFailure extends Error {
   constructor(readonly category: RSSFailureCategory, readonly statusCode?: number) {
@@ -4577,17 +4576,8 @@ export async function mapWithConcurrency<T, R>(
 
 export class RSSAggregator {
   private readonly CACHE_TTL = 5 * 60 * 1000;
-  private readonly MAX_CONCURRENT_FEEDS = 5;
-  private readonly FEED_TIMEOUT_MS = 8000;
-  private readonly CIRCUIT_FAILURE_THRESHOLD = 3;
-  private readonly CIRCUIT_COOLDOWN_MS = 60 * 1000;
-  private inFlightFeeds = new Map<string, Promise<NewsArticle[]>>();
-  private sourceHealth = new Map<string, {
-    consecutiveFailures: number;
-    cooldownUntil: number;
-    lastSuccessAt: number | null;
-    lastFailureCategory: string | null;
-  }>();
+  private readonly MAX_CONCURRENT_FEEDS = 8;
+  private inFlightFeeds = new Map<string, InFlightFeedRequest>();
   private activeFeedRequests = 0;
   private feedWaiters: Array<{
     resolve: () => void;
@@ -4597,7 +4587,7 @@ export class RSSAggregator {
   }> = [];
 
   private async acquireFeedSlot(signal?: AbortSignal): Promise<() => void> {
-    if (signal?.aborted) throw new Error("RSS request aborted");
+    if (signal?.aborted) throw abortError(signal);
     if (this.activeFeedRequests < this.MAX_CONCURRENT_FEEDS) {
       this.activeFeedRequests += 1;
     } else {
@@ -4606,7 +4596,7 @@ export class RSSAggregator {
         if (signal) {
           waiter.onAbort = () => {
             this.feedWaiters = this.feedWaiters.filter((queued) => queued !== waiter);
-            reject(new Error("RSS request aborted"));
+            reject(abortError(signal));
           };
           signal.addEventListener("abort", waiter.onAbort, { once: true });
         }
@@ -4626,126 +4616,154 @@ export class RSSAggregator {
   }
 
   async fetchFeed(feed: RSSFeed, limit: number = 10, signal?: AbortSignal): Promise<NewsArticle[]> {
+    if (signal?.aborted) throw abortError(signal);
+
     const cacheKey = `${feed.source.id}:${limit}`;
     const cached = globalCache.get<NewsArticle[]>(cacheKey);
     if (cached) return cached;
 
-    const health = this.sourceHealth.get(feed.source.id);
-    if (health && health.cooldownUntil > Date.now()) return [];
+    const health = sourceHealth.get(feed.source.id);
+    if (health?.cooldownUntil && health.cooldownUntil > Date.now()) return [];
 
-    // A request-specific AbortSignal must not cancel another caller's shared request.
-    if (signal) return this.fetchFeedUncached(feed, limit, signal);
-
-    const pending = this.inFlightFeeds.get(cacheKey);
-    if (pending) return pending;
-
-    const request = this.fetchFeedUncached(feed, limit);
-    this.inFlightFeeds.set(cacheKey, request);
-    try {
-      return await request;
-    } finally {
-      if (this.inFlightFeeds.get(cacheKey) === request) this.inFlightFeeds.delete(cacheKey);
+    let request = this.inFlightFeeds.get(cacheKey);
+    if (!request) {
+      const controller = new AbortController();
+      request = {
+        controller,
+        promise: this.fetchFeedUncached(feed, limit, controller),
+        subscribers: 0,
+      };
+      this.inFlightFeeds.set(cacheKey, request);
+      const createdRequest = request;
+      createdRequest.promise.then(
+        () => {
+          if (this.inFlightFeeds.get(cacheKey) === createdRequest) this.inFlightFeeds.delete(cacheKey);
+        },
+        () => {
+          if (this.inFlightFeeds.get(cacheKey) === createdRequest) this.inFlightFeeds.delete(cacheKey);
+        },
+      );
     }
+
+    return this.subscribeToFeedRequest(cacheKey, request, signal);
+  }
+
+  private subscribeToFeedRequest(
+    cacheKey: string,
+    request: InFlightFeedRequest,
+    signal?: AbortSignal,
+  ): Promise<NewsArticle[]> {
+    if (signal?.aborted) return Promise.reject(abortError(signal));
+    request.subscribers += 1;
+
+    return new Promise<NewsArticle[]>((resolve, reject) => {
+      let settled = false;
+
+      const cleanup = () => {
+        signal?.removeEventListener("abort", onAbort);
+        request.subscribers = Math.max(0, request.subscribers - 1);
+        if (request.subscribers === 0 && this.inFlightFeeds.get(cacheKey) === request) {
+          this.inFlightFeeds.delete(cacheKey);
+          request.controller.abort(new DOMException("No RSS request subscribers remain", "AbortError"));
+        }
+      };
+
+      const finish = (callback: (value: any) => void, value: any) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        callback(value);
+      };
+
+      const onAbort = () => finish(reject, abortError(signal));
+      signal?.addEventListener("abort", onAbort, { once: true });
+
+      request.promise.then(
+        (articles) => finish(resolve, articles),
+        (error) => finish(reject, error),
+      );
+    });
   }
 
   private async fetchFeedUncached(
     feed: RSSFeed,
     limit: number,
-    callerSignal?: AbortSignal,
+    controller: AbortController,
   ): Promise<NewsArticle[]> {
     let releaseSlot: (() => void) | undefined;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     const startedAt = Date.now();
-    const controller = new AbortController();
     let timedOut = false;
-    const abortFromCaller = () => controller.abort();
 
     try {
-      releaseSlot = await this.acquireFeedSlot(callerSignal);
-      if (callerSignal?.aborted) throw new Error("RSS request aborted");
-      callerSignal?.addEventListener("abort", abortFromCaller, { once: true });
-      const timeout = setTimeout(() => {
+      releaseSlot = await this.acquireFeedSlot(controller.signal);
+      if (controller.signal.aborted) throw abortError(controller.signal);
+
+      timeout = setTimeout(() => {
         timedOut = true;
-        controller.abort();
-      }, this.FEED_TIMEOUT_MS);
+        controller.abort(new DOMException("RSS feed request timed out", "TimeoutError"));
+      }, REQUEST_TIMEOUT_MS);
 
-      try {
-        const response = await fetch(feed.url, {
-          signal: controller.signal,
-          headers: {
-            "User-Agent": "OpenNewsGrid/1.0 (+https://github.com/Aaqibhafeezkhan/OpenNewsGrid)",
-            Accept: "application/rss+xml, application/xml, text/xml, */*",
-          },
-        });
-        if (!response.ok) {
-          const error = new Error(`RSS upstream returned HTTP ${response.status}`) as Error & { status?: number };
-          error.status = response.status;
-          throw error;
-        }
-
-        const parsed = await rssParser.parseString(await response.text());
-        const articles: NewsArticle[] = [];
-        parsed.items?.slice(0, limit).forEach((item, idx) => {
-          const article = this.transformRSSItem(item, feed.source, idx);
-          if (article) articles.push(article);
-        });
-
-        this.sourceHealth.set(feed.source.id, {
-          consecutiveFailures: 0,
-          cooldownUntil: 0,
-          lastSuccessAt: Date.now(),
-          lastFailureCategory: null,
-        });
-        globalCache.set(`${feed.source.id}:${limit}`, articles, this.CACHE_TTL);
-        console.info(JSON.stringify({
-          event: "rss_feed_fetch",
-          outcome: "success",
-          sourceId: feed.source.id,
-          durationMs: Date.now() - startedAt,
-          articleCount: articles.length,
-        }));
-        return articles;
-      } finally {
-        clearTimeout(timeout);
-      }
-    } catch (error) {
-      const status = typeof error === "object" && error !== null && "status" in error
-        ? Number((error as { status?: unknown }).status)
-        : undefined;
-      const category = timedOut
-        ? "timeout"
-        : callerSignal?.aborted
-          ? "cancelled"
-          : Number.isFinite(status) && status
-            ? "http"
-            : error instanceof SyntaxError || (error instanceof Error && /xml|parse|entity|attribute/i.test(error.message))
-              ? "parse"
-              : "network";
-      const previous = this.sourceHealth.get(feed.source.id);
-      const failures = category === "cancelled" ? previous?.consecutiveFailures || 0 : (previous?.consecutiveFailures || 0) + 1;
-      const cooldownUntil = failures >= this.CIRCUIT_FAILURE_THRESHOLD
-        ? Date.now() + this.CIRCUIT_COOLDOWN_MS
-        : 0;
-      this.sourceHealth.set(feed.source.id, {
-        consecutiveFailures: failures,
-        cooldownUntil,
-        lastSuccessAt: previous?.lastSuccessAt || null,
-        lastFailureCategory: category,
+      const response = await fetch(feed.url, {
+        signal: controller.signal,
+        headers: {
+          "User-Agent": "OpenNewsGrid/1.0 (+https://github.com/Aaqibhafeezkhan/OpenNewsGrid)",
+          Accept: "application/rss+xml, application/xml, text/xml, */*",
+        },
       });
-      if (category !== "cancelled") {
-        console.warn(JSON.stringify({
-          event: "rss_feed_fetch",
-          outcome: "failure",
+      if (!response.ok) throw new RSSFeedFailure("http", response.status);
+
+      const parsed = await rssParser.parseString(await response.text());
+      const articles: NewsArticle[] = [];
+      parsed.items?.slice(0, limit).forEach((item, idx) => {
+        const article = this.transformRSSItem(item, feed.source, idx);
+        if (article) articles.push(article);
+      });
+
+      recordSourceSuccess(feed.source.id);
+      globalCache.set(`${feed.source.id}:${limit}`, articles, this.CACHE_TTL);
+
+      const durationMs = Date.now() - startedAt;
+      if (durationMs >= 1_000) {
+        emitFeedLog("rss_feed_fetch_succeeded", {
           sourceId: feed.source.id,
-          durationMs: Date.now() - startedAt,
-          category,
-          ...(Number.isFinite(status) && status ? { status } : {}),
-          consecutiveFailures: failures,
-          circuitOpen: cooldownUntil > 0,
-        }));
+          durationMs,
+          resultCount: articles.length,
+        });
+      }
+      return articles;
+    } catch (error) {
+      if (controller.signal.aborted && !timedOut) throw abortError(controller.signal);
+
+      const category: RSSFailureCategory = timedOut ? "timeout" : classifyFailure(error);
+      const state = recordSourceFailure(feed.source.id, category);
+      const cooldownUntil = state.cooldownUntil === null
+        ? null
+        : new Date(state.cooldownUntil).toISOString();
+      const httpStatus = error instanceof RSSFeedFailure ? error.statusCode ?? null : null;
+
+      emitFeedLog("rss_feed_fetch_failed", {
+        sourceId: feed.source.id,
+        durationMs: Date.now() - startedAt,
+        resultCount: 0,
+        failureCategory: category,
+        httpStatus,
+        consecutiveFailures: state.consecutiveFailures,
+        cooldownUntil,
+      });
+
+      if (state.cooldownUntil && state.cooldownUntil > Date.now()
+          && state.lastCircuitOpenLogAt !== state.cooldownUntil) {
+        state.lastCircuitOpenLogAt = state.cooldownUntil;
+        emitFeedLog("rss_feed_circuit_open", {
+          sourceId: feed.source.id,
+          consecutiveFailures: state.consecutiveFailures,
+          cooldownUntil,
+        });
       }
       return [];
     } finally {
-      callerSignal?.removeEventListener("abort", abortFromCaller);
+      if (timeout) clearTimeout(timeout);
       releaseSlot?.();
     }
   }
@@ -4760,41 +4778,25 @@ export class RSSAggregator {
     const cacheKey = generateCacheKey("all-rss", { category, limitPerFeed, maxFeeds });
     const cached = globalCache.get<NewsArticle[]>(cacheKey);
     if (cached) return cached;
+
     let feeds = [...ALL_RSS_FEEDS];
-    if (category && category !== "general") feeds = feeds.filter((feed) => feed.source.category === category);
+    if (category && category !== "general") {
+      feeds = feeds.filter((feed) => feed.source.category === category);
+    }
     feeds = feeds.sort(() => Math.random() - 0.5).slice(0, maxFeeds);
 
-    const allArticles: NewsArticle[] = [];
+    const articleGroups = await mapWithConcurrency(
+      feeds,
+      MAX_CONCURRENT_FEEDS,
+      (feed) => this.fetchFeed(feed, limitPerFeed, signal),
+      signal,
+    );
+    const unique = articleGroups
+      .flat()
+      .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
+      .filter((article, idx, self) => idx === self.findIndex((item) => item.title === article.title));
 
-    const batchSize = 5;
-    for (let i = 0; i < feeds.length; i += batchSize) {
-      const batch = feeds.slice(i, i + batchSize);
-      const results = await Promise.allSettled(
-        batch.map((feed) => this.fetchFeed(feed, limitPerFeed, signal)),
-      );
-
-      results.forEach((result) => {
-        if (result.status === "fulfilled") {
-          allArticles.push(...result.value);
-        }
-      });
-
-      if (i + batchSize < feeds.length) {
-        await new Promise((resolve) => setTimeout(resolve, 1000)); // increased delay to 1 second
-      }
-    }
-
-    const unique = allArticles
-      .sort(
-        (a, b) =>
-          new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime(),
-      )
-      .filter(
-        (article, idx, self) =>
-          idx === self.findIndex((a) => a.title === article.title),
-      );
-
-    globalCache.set(cacheKey, unique, this.CACHE_TTL);
+    if (unique.length > 0) globalCache.set(cacheKey, unique, this.CACHE_TTL);
     return unique;
   }
 
@@ -4967,11 +4969,12 @@ export class RSSAggregator {
       return regionMap[regionId]?.includes(f.source.country);
     });
 
-    const allArticles: NewsArticle[] = [];
     const results = await Promise.allSettled(
       feeds.slice(0, 20).map((feed) => this.fetchFeed(feed, 3, signal)),
     );
-    const allArticles = results.flat();
+    const allArticles = results.flatMap((result) => (
+      result.status === "fulfilled" ? result.value : []
+    ));
 
     const unique = allArticles
       .sort(
