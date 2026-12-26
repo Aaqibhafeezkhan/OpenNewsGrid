@@ -233,6 +233,12 @@ Set in Vercel dashboard:
 - **Code Splitting**: Automatic route-based splitting
 - **Tree Shaking**: Dead code elimination
 
+## Accessibility
+
+- A skip link at the start of each page moves keyboard focus to the main content. On the search page, a second skip link moves focus directly to the search results region.
+- Search result counts, empty results and completed load-more actions are announced through a polite live region without announcing every article.
+- After a successful load-more action, focus moves to that status announcement. After a failed load-more action, focus returns to the Load More button so the reader can retry.
+
 ## Contributing
 
 Bug fixes, accessibility improvements, tests, documentation, and carefully validated news sources are welcome. See the [contribution guide](CONTRIBUTING.md) for local setup and project conventions.
