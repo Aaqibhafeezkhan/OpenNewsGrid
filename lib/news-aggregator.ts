@@ -91,7 +91,6 @@ function paginate<T>(items: T[], page: number, limit: number): T[] {
 
 class NewsAggregator {
   async fetchRSSFeeds(category?: string, limit = 100, limitPerFeed = 5, signal?: AbortSignal): Promise<NewsArticle[]> {
-    if (signal?.aborted) throw signal.reason ?? new DOMException("The request was aborted", "AbortError");
     const cacheKey = generateCacheKey("live-rss", { category, limit, limitPerFeed });
     const cached = globalCache.get<NewsArticle[]>(cacheKey);
     if (cached) return cached;
@@ -109,21 +108,21 @@ class NewsAggregator {
   }
 
   async fetchRSSByCountry(countryCode: string, limit = 30, limitPerFeed = 5, signal?: AbortSignal): Promise<NewsArticle[]> {
-    if (signal?.aborted) throw signal.reason ?? new DOMException("The request was aborted", "AbortError");
     const cacheKey = `live-rss-country:${countryCode}:${limit}:${limitPerFeed}`;
     const cached = globalCache.get<NewsArticle[]>(cacheKey);
     if (cached) return cached;
 
     const feeds = ALL_RSS_FEEDS.filter((feed) => feed.source.country === countryCode).slice(0, 20);
-    const results = await mapWithConcurrency(feeds, 8, (feed) => rssAggregator.fetchFeed(feed, limitPerFeed, signal), signal);
-    const articles = cleanArticles(results.flat()).slice(0, limit);
+    const results = await Promise.allSettled(feeds.map((feed) => rssAggregator.fetchFeed(feed, limitPerFeed, signal)));
+    const articles = cleanArticles(
+      results.flatMap((result) => (result.status === "fulfilled" ? result.value : [])),
+    ).slice(0, limit);
 
     if (articles.length > 0) globalCache.set(cacheKey, articles, CACHE_TTL);
     return articles;
   }
 
   async fetchAllSources(filters: NewsFilters = {}, page = 1, pageSize = 20, signal?: AbortSignal): Promise<NewsArticle[]> {
-    if (signal?.aborted) throw signal.reason ?? new DOMException("The request was aborted", "AbortError");
     const pageNumber = Number.isFinite(page) ? Math.max(1, Math.floor(page)) : 1;
     const boundedPageSize = Number.isFinite(pageSize)
       ? Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(pageSize)))

@@ -17,9 +17,10 @@ function positiveInt(value: string | null, fallback: number, max: number): numbe
 }
 
 export async function GET(request: Request) {
+  let action = "unknown";
   try {
     const { searchParams } = new URL(request.url);
-    const action = searchParams.get("action") || "top";
+    action = searchParams.get("action") || "top";
     const category = searchParams.get("category") || undefined;
     const rawQuery = searchParams.get("q") || "";
     const query = rawQuery.trim().slice(0, MAX_QUERY_LENGTH);
@@ -56,13 +57,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ success: true, data, meta: { action, page, limit, timestamp: new Date().toISOString() } });
   } catch (error) {
-    if (request.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
-      return new Response(null, { status: 499 });
-    }
-    console.error(JSON.stringify({
-      event: "news_api_request_failed",
-      errorType: error instanceof Error ? error.name : "unknown",
-    }));
+    console.error(JSON.stringify({ event: "news_api_request", outcome: "failure", action, errorName: error instanceof Error ? error.name : "UnknownError" }));
     return NextResponse.json({ success: false, error: "Failed to fetch news" }, { status: 500 });
   }
 }
