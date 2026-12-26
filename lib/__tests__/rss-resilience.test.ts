@@ -1,5 +1,5 @@
 import { afterEach, expect, it, jest } from "@jest/globals";
-import { RSSAggregator, getRSSSourceHealth } from "../rss-aggregator";
+import { RSSAggregator, getRSSSourceHealth, getRSSSourceHealthSnapshot } from "../rss-aggregator";
 import type { NewsSource, RSSFeed } from "@/types";
 import type Parser from "rss-parser";
 
@@ -24,6 +24,9 @@ it("records successful source health", async () => {
   expect(await aggregator.fetchFeed(feed("healthy-source"))).toHaveLength(1);
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(getRSSSourceHealth("healthy-source")).toMatchObject({ consecutiveFailures: 0, lastFailureCategory: null });
+  expect(getRSSSourceHealthSnapshot()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ sourceId: "healthy-source", consecutiveFailures: 0 }),
+  ]));
 });
 
 it("opens a circuit after three HTTP failures and retries after cooldown", async () => {
@@ -46,9 +49,11 @@ it("opens a circuit after three HTTP failures and retries after cooldown", async
 });
 
 it("coalesces same-feed requests and aborts only when the last subscriber leaves", async () => {
-  let release!: (value: Response) => void;
-  const pending = new Promise<Response>((resolve) => { release = resolve; });
-  const fetchMock = jest.spyOn(globalThis, "fetch").mockReturnValue(pending);
+  const fetchMock = jest.spyOn(globalThis, "fetch").mockImplementation((_input, init) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+    }),
+  );
   const aggregator = new RSSAggregator(parserWith());
   const one = new AbortController();
   const two = new AbortController();
@@ -62,6 +67,23 @@ it("coalesces same-feed requests and aborts only when the last subscriber leaves
   two.abort();
   await expect(Promise.all([first, second])).rejects.toMatchObject({ name: "AbortError" });
   expect((fetchMock.mock.calls[0]?.[1]?.signal as AbortSignal).aborted).toBe(true);
+});
+
+it("returns regional articles from fulfilled feed requests", async () => {
+  const fetchMock = jest.spyOn(globalThis, "fetch").mockResolvedValue(response());
+  const aggregator = new RSSAggregator(parserWith());
+  const articles = await aggregator.fetchByRegion("asia", 20);
+  expect(fetchMock).toHaveBeenCalled();
+  expect(articles.length).toBeGreaterThan(0);
+  expect(articles[0].title).toBe("A source story");
+});
+
+it("does not cache an empty aggregate after every upstream feed fails", async () => {
+  const fetchMock = jest.spyOn(globalThis, "fetch").mockRejectedValue(new Error("upstream unavailable"));
+  const aggregator = new RSSAggregator(parserWith([]));
+  expect(await aggregator.fetchAllFeeds(undefined, 1, 1)).toEqual([]);
+  expect(await aggregator.fetchAllFeeds(undefined, 1, 1)).toEqual([]);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
 it("limits upstream feed concurrency to eight", async () => {
