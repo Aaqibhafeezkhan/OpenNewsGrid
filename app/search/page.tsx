@@ -10,6 +10,7 @@ import { NewsArticle, NewsFilters } from "@/types";
 import { Search, SlidersHorizontal, X } from "lucide-react";
 import { CATEGORIES, COUNTRIES, LANGUAGES } from "@/lib/constants";
 import { dateRangeFilters, isReversedRange, parseDateParam } from "@/lib/date-range";
+import { getSearchViewState, isLatestSearch } from "./search-state";
 
 function SearchContent() {
   const searchParams = useSearchParams();
@@ -17,6 +18,7 @@ function SearchContent() {
   const initialSort = searchParams.get("sort") === "relevance" ? "relevance" : "latest";
 
   const [query, setQuery] = useState(initialQuery);
+  const [submittedQuery, setSubmittedQuery] = useState(initialQuery);
   const [sortBy, setSortBy] = useState<"latest" | "relevance">(initialSort);
   const [articles, setArticles] = useState<NewsArticle[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -38,6 +40,8 @@ function SearchContent() {
       from: parseDateParam(fields.from) === from ? fields.from : from,
       to: parseDateParam(fields.to) === to ? fields.to : to,
     }));
+    setSubmittedQuery(initialQuery);
+    setQuery(initialQuery);
     setArticles([]);
     setHasMore(false);
     setPage(1);
@@ -63,6 +67,9 @@ function SearchContent() {
     if (pageNum === 1) {
       setIsLoading(true);
       setSearchError(false);
+      setArticles([]);
+      setHasMore(false);
+      setPage(1);
     }
     try {
       const results = await searchNews(
@@ -75,7 +82,7 @@ function SearchContent() {
         pageNum,
         20,
       );
-      if (search !== latestSearch.current) return 0;
+      if (!isLatestSearch(search, latestSearch.current)) return 0;
       if (pageNum === 1) {
         setArticles(results);
       } else {
@@ -85,13 +92,13 @@ function SearchContent() {
       setPage(pageNum);
       return results.length;
     } catch (error) {
-      if (search !== latestSearch.current) return 0;
+      if (!isLatestSearch(search, latestSearch.current)) return 0;
       console.error("Search error:", error);
       if (pageNum > 1) throw error;
       setSearchError(true);
       return 0;
     } finally {
-      if (pageNum === 1 && search === latestSearch.current) setIsLoading(false);
+      if (pageNum === 1 && isLatestSearch(search, latestSearch.current)) setIsLoading(false);
     }
   };
 
@@ -99,6 +106,7 @@ function SearchContent() {
     e.preventDefault();
     const trimmedQuery = query.trim();
     if (trimmedQuery) {
+      setSubmittedQuery(trimmedQuery);
       performSearch(trimmedQuery, 1, filters, sortBy);
       const url = new URL(window.location.href);
       url.searchParams.set("q", trimmedQuery);
@@ -108,14 +116,14 @@ function SearchContent() {
   };
 
   const handleLoadMore = () => {
-    return performSearch(query, page + 1, filters, sortBy);
+    return performSearch(submittedQuery, page + 1, filters, sortBy);
   };
 
   const updateFilter = (key: keyof NewsFilters, value: string | undefined) => {
     const newFilters = { ...filters, [key]: value || undefined };
     setFilters(newFilters);
-    if (query) {
-      performSearch(query, 1, newFilters, sortBy);
+    if (submittedQuery) {
+      performSearch(submittedQuery, 1, newFilters, sortBy);
     }
   };
 
@@ -130,10 +138,17 @@ function SearchContent() {
     window.history.replaceState({}, "", url);
   };
 
+  const searchView = getSearchViewState({
+    hasQuery: Boolean(submittedQuery.trim()),
+    isLoading: isLoading && page === 1,
+    hasError: searchError,
+    resultCount: articles.length,
+  });
+
   const handleSortChange = (nextSort: "latest" | "relevance") => {
     setSortBy(nextSort);
     setPage(1);
-    if (query.trim()) performSearch(query.trim(), 1, filters, nextSort);
+    if (submittedQuery.trim()) performSearch(submittedQuery.trim(), 1, filters, nextSort);
 
     const url = new URL(window.location.href);
     url.searchParams.set("sort", nextSort);
@@ -336,52 +351,72 @@ function SearchContent() {
           aria-busy={isLoading && page === 1}
           className="focus:outline-none"
         >
-        {reversedDates ? null : query ? (
-          <>
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
-                {isLoading && page === 1
-                  ? "Searching..."
-                  : `${articles.length} results for "${query}"`}
-              </h2>
-              {query.trim() && (
-                <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-                  Sort by
-                  <select
-                    aria-label="Sort search results"
-                    value={sortBy}
-                    onChange={(event) => handleSortChange(event.target.value as "latest" | "relevance")}
-                    className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
-                  >
-                    <option value="latest">Latest</option>
-                    <option value="relevance">Relevance</option>
-                  </select>
-                </label>
-              )}
-            </div>
-            {searchError && (
-              <p role="alert" className="mb-6 text-sm text-gray-600 dark:text-gray-400">
-                Search could not be completed. Please try again.
-              </p>
-            )}
-            <NewsGrid
-              articles={articles}
-              isLoading={isLoading && page === 1}
-              hasMore={hasMore}
-              onLoadMore={handleLoadMore}
-              announceResults
-              variant="default"
-              columns={3}
-              showFeatured={false}
-            />
-          </>
-        ) : (
+        {reversedDates ? null : searchView === "idle" ? (
           <div className="text-center py-16">
             <Search className="h-12 w-12 text-gray-300 dark:text-gray-600 mx-auto mb-4" />
             <p className="text-gray-500 dark:text-gray-400 text-lg">
               Enter a search term to find news articles
             </p>
           </div>
+        ) : (
+          <>
+            <div className="flex items-center justify-between mb-6">
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+                {searchView === "loading"
+                  ? "Searching..."
+                  : `${articles.length} results for "${submittedQuery}"`}
+              </h2>
+              <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+                Sort by
+                <select
+                  aria-label="Sort search results"
+                  value={sortBy}
+                  onChange={(event) => handleSortChange(event.target.value as "latest" | "relevance")}
+                  className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+                >
+                  <option value="latest">Latest</option>
+                  <option value="relevance">Relevance</option>
+                </select>
+              </label>
+            </div>
+            {searchView === "error" && (
+              <div role="alert" className="rounded-lg border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/30 p-6 text-center">
+                <p className="text-sm text-gray-700 dark:text-gray-300">
+                  Search for "{submittedQuery}" could not be completed.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => performSearch(submittedQuery.trim(), 1, filters, sortBy)}
+                  className="mt-3 rounded-lg bg-primary px-4 py-2 text-white font-medium hover:bg-primary-dark"
+                >
+                  Retry search
+                </button>
+              </div>
+            )}
+            {searchView === "empty" && (
+              <div role="status" className="rounded-lg bg-white dark:bg-gray-800 p-8 text-center">
+                <Search className="h-10 w-10 text-gray-300 dark:text-gray-600 mx-auto mb-3" />
+                <p className="text-lg font-medium text-gray-800 dark:text-white">
+                  No stories match "{submittedQuery}".
+                </p>
+                <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
+                  Try another search term or remove one of the active filters.
+                </p>
+              </div>
+            )}
+            {(searchView === "loading" || searchView === "results") && (
+              <NewsGrid
+                articles={articles}
+                isLoading={searchView === "loading"}
+                hasMore={hasMore}
+                onLoadMore={handleLoadMore}
+                announceResults
+                variant="default"
+                columns={3}
+                showFeatured={false}
+              />
+            )}
+          </>
         )}
         </section>
       </div>
