@@ -90,30 +90,30 @@ function paginate<T>(items: T[], page: number, limit: number): T[] {
 }
 
 class NewsAggregator {
-  async fetchRSSFeeds(category?: string, limit = 100, limitPerFeed = 5): Promise<NewsArticle[]> {
+  async fetchRSSFeeds(category?: string, limit = 100, limitPerFeed = 5, signal?: AbortSignal): Promise<NewsArticle[]> {
     const cacheKey = generateCacheKey("live-rss", { category, limit, limitPerFeed });
     const cached = globalCache.get<NewsArticle[]>(cacheKey);
     if (cached) return cached;
 
     const articles = cleanArticles(
-      await rssAggregator.fetchAllFeeds(category, limitPerFeed, MAX_FEEDS),
+      await rssAggregator.fetchAllFeeds(category, limitPerFeed, MAX_FEEDS, signal),
     ).slice(0, limit);
 
     globalCache.set(cacheKey, articles, CACHE_TTL);
     return articles;
   }
 
-  async fetchRSSByRegion(regionId: string, limit = 50): Promise<NewsArticle[]> {
-    return cleanArticles(await rssAggregator.fetchByRegion(regionId, limit)).slice(0, limit);
+  async fetchRSSByRegion(regionId: string, limit = 50, signal?: AbortSignal): Promise<NewsArticle[]> {
+    return cleanArticles(await rssAggregator.fetchByRegion(regionId, limit, signal)).slice(0, limit);
   }
 
-  async fetchRSSByCountry(countryCode: string, limit = 30, limitPerFeed = 5): Promise<NewsArticle[]> {
+  async fetchRSSByCountry(countryCode: string, limit = 30, limitPerFeed = 5, signal?: AbortSignal): Promise<NewsArticle[]> {
     const cacheKey = `live-rss-country:${countryCode}:${limit}:${limitPerFeed}`;
     const cached = globalCache.get<NewsArticle[]>(cacheKey);
     if (cached) return cached;
 
     const feeds = ALL_RSS_FEEDS.filter((feed) => feed.source.country === countryCode).slice(0, 20);
-    const results = await Promise.allSettled(feeds.map((feed) => rssAggregator.fetchFeed(feed, limitPerFeed)));
+    const results = await Promise.allSettled(feeds.map((feed) => rssAggregator.fetchFeed(feed, limitPerFeed, signal)));
     const articles = cleanArticles(
       results.flatMap((result) => (result.status === "fulfilled" ? result.value : [])),
     ).slice(0, limit);
@@ -122,7 +122,7 @@ class NewsAggregator {
     return articles;
   }
 
-  async fetchAllSources(filters: NewsFilters = {}, page = 1, pageSize = 20): Promise<NewsArticle[]> {
+  async fetchAllSources(filters: NewsFilters = {}, page = 1, pageSize = 20, signal?: AbortSignal): Promise<NewsArticle[]> {
     const pageNumber = Number.isFinite(page) ? Math.max(1, Math.floor(page)) : 1;
     const boundedPageSize = Number.isFinite(pageSize)
       ? Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(pageSize)))
@@ -147,11 +147,11 @@ class NewsAggregator {
     let articles: NewsArticle[];
 
     if (filters.country) {
-      articles = await this.fetchRSSByCountry(filters.country, fetchWindow, limitPerFeed);
+      articles = await this.fetchRSSByCountry(filters.country, fetchWindow, limitPerFeed, signal);
     } else if (filters.category) {
-      articles = await this.fetchRSSFeeds(filters.category, fetchWindow, limitPerFeed);
+      articles = await this.fetchRSSFeeds(filters.category, fetchWindow, limitPerFeed, signal);
     } else {
-      articles = await this.fetchRSSFeeds(undefined, fetchWindow, limitPerFeed);
+      articles = await this.fetchRSSFeeds(undefined, fetchWindow, limitPerFeed, signal);
     }
 
     if (filters.language) {
@@ -203,12 +203,12 @@ class NewsAggregator {
     return paginate(cleanArticles(articles), pageNumber, boundedPageSize);
   }
 
-  async getBreakingNews(limit = 10): Promise<NewsArticle[]> {
+  async getBreakingNews(limit = 10, signal?: AbortSignal): Promise<NewsArticle[]> {
     const cacheKey = `live-breaking:${limit}`;
     const cached = globalCache.get<NewsArticle[]>(cacheKey);
     if (cached) return cached;
 
-    const articles = cleanArticles(await this.fetchRSSFeeds(undefined, Math.max(limit * 4, 30)))
+    const articles = cleanArticles(await this.fetchRSSFeeds(undefined, Math.max(limit * 4, 30), 5, signal))
       .filter((article) => {
         const age = Date.now() - new Date(article.publishedAt).getTime();
         return age >= 0 && age <= 24 * 60 * 60 * 1000;
@@ -219,19 +219,19 @@ class NewsAggregator {
     return articles;
   }
 
-  async getTopStories(category?: string, limit = 20): Promise<AggregatedStory[]> {
+  async getTopStories(category?: string, limit = 20, signal?: AbortSignal): Promise<AggregatedStory[]> {
     const cacheKey = generateCacheKey("live-top-stories", { category, limit });
     const cached = globalCache.get<AggregatedStory[]>(cacheKey);
     if (cached) return cached;
 
-    const articles = await this.fetchAllSources({ category, sortBy: "publishedAt" }, 1, Math.max(limit * 3, 30));
+    const articles = await this.fetchAllSources({ category, sortBy: "publishedAt" }, 1, Math.max(limit * 3, 30), signal);
     const stories = this.aggregateStories(articles).slice(0, limit);
     globalCache.set(cacheKey, stories, CACHE_TTL);
     return stories;
   }
 
-  async getNewsByCategory(category: string, page = 1, limit = 20): Promise<NewsArticle[]> {
-    return this.fetchAllSources({ category, sortBy: "publishedAt" }, page, limit);
+  async getNewsByCategory(category: string, page = 1, limit = 20, signal?: AbortSignal): Promise<NewsArticle[]> {
+    return this.fetchAllSources({ category, sortBy: "publishedAt" }, page, limit, signal);
   }
 
   async getNewsByCountry(countryCode: string, page = 1, limit = 30): Promise<NewsArticle[]> {
@@ -286,20 +286,20 @@ class NewsAggregator {
 
 export const newsAggregator = new NewsAggregator();
 
-export async function getBreakingNews(limit = 10) {
-  return newsAggregator.getBreakingNews(limit);
+export async function getBreakingNews(limit = 10, signal?: AbortSignal) {
+  return newsAggregator.getBreakingNews(limit, signal);
 }
 
-export async function getTopStories(category?: string, limit = 20) {
-  return newsAggregator.getTopStories(category, limit);
+export async function getTopStories(category?: string, limit = 20, signal?: AbortSignal) {
+  return newsAggregator.getTopStories(category, limit, signal);
 }
 
-export async function searchNews(query: string, filters: NewsFilters = {}, page = 1, limit = 20) {
-  return newsAggregator.fetchAllSources({ ...filters, query }, page, limit);
+export async function searchNews(query: string, filters: NewsFilters = {}, page = 1, limit = 20, signal?: AbortSignal) {
+  return newsAggregator.fetchAllSources({ ...filters, query }, page, limit, signal);
 }
 
-export async function getNewsByCategory(category: string, page = 1, limit = 20) {
-  return newsAggregator.getNewsByCategory(category, page, limit);
+export async function getNewsByCategory(category: string, page = 1, limit = 20, signal?: AbortSignal) {
+  return newsAggregator.getNewsByCategory(category, page, limit, signal);
 }
 
 export async function getNewsByCountry(countryCode: string, page = 1, limit = 30) {

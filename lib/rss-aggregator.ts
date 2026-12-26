@@ -4438,28 +4438,177 @@ export const ADDITIONAL_FEEDS: RSSFeed[] = [
 export const ALL_RSS_FEEDS = [...GLOBAL_RSS_FEEDS, ...ADDITIONAL_FEEDS];
 
 export class RSSAggregator {
-  private feedCache = new Map<string, NewsArticle[]>();
   private readonly CACHE_TTL = 5 * 60 * 1000;
+  private readonly MAX_CONCURRENT_FEEDS = 5;
+  private readonly FEED_TIMEOUT_MS = 8000;
+  private readonly CIRCUIT_FAILURE_THRESHOLD = 3;
+  private readonly CIRCUIT_COOLDOWN_MS = 60 * 1000;
+  private inFlightFeeds = new Map<string, Promise<NewsArticle[]>>();
+  private sourceHealth = new Map<string, {
+    consecutiveFailures: number;
+    cooldownUntil: number;
+    lastSuccessAt: number | null;
+    lastFailureCategory: string | null;
+  }>();
+  private activeFeedRequests = 0;
+  private feedWaiters: Array<{
+    resolve: () => void;
+    reject: (error: Error) => void;
+    signal?: AbortSignal;
+    onAbort?: () => void;
+  }> = [];
 
-  async fetchFeed(feed: RSSFeed, limit: number = 10): Promise<NewsArticle[]> {
+  private async acquireFeedSlot(signal?: AbortSignal): Promise<() => void> {
+    if (signal?.aborted) throw new Error("RSS request aborted");
+    if (this.activeFeedRequests < this.MAX_CONCURRENT_FEEDS) {
+      this.activeFeedRequests += 1;
+    } else {
+      await new Promise<void>((resolve, reject) => {
+        const waiter: (typeof this.feedWaiters)[number] = { resolve, reject, signal };
+        if (signal) {
+          waiter.onAbort = () => {
+            this.feedWaiters = this.feedWaiters.filter((queued) => queued !== waiter);
+            reject(new Error("RSS request aborted"));
+          };
+          signal.addEventListener("abort", waiter.onAbort, { once: true });
+        }
+        this.feedWaiters.push(waiter);
+      });
+    }
+
+    return () => {
+      const next = this.feedWaiters.shift();
+      if (next) {
+        if (next.signal && next.onAbort) next.signal.removeEventListener("abort", next.onAbort);
+        next.resolve();
+      } else {
+        this.activeFeedRequests = Math.max(0, this.activeFeedRequests - 1);
+      }
+    };
+  }
+
+  async fetchFeed(feed: RSSFeed, limit: number = 10, signal?: AbortSignal): Promise<NewsArticle[]> {
     const cacheKey = `${feed.source.id}:${limit}`;
     const cached = globalCache.get<NewsArticle[]>(cacheKey);
     if (cached) return cached;
 
+    const health = this.sourceHealth.get(feed.source.id);
+    if (health && health.cooldownUntil > Date.now()) return [];
+
+    // A request-specific AbortSignal must not cancel another caller's shared request.
+    if (signal) return this.fetchFeedUncached(feed, limit, signal);
+
+    const pending = this.inFlightFeeds.get(cacheKey);
+    if (pending) return pending;
+
+    const request = this.fetchFeedUncached(feed, limit);
+    this.inFlightFeeds.set(cacheKey, request);
     try {
-      const parsed = await rssParser.parseURL(feed.url);
-      const articles: NewsArticle[] = [];
+      return await request;
+    } finally {
+      if (this.inFlightFeeds.get(cacheKey) === request) this.inFlightFeeds.delete(cacheKey);
+    }
+  }
 
-      parsed.items?.slice(0, limit).forEach((item, idx) => {
-        const article = this.transformRSSItem(item, feed.source, idx);
-        if (article) articles.push(article);
-      });
+  private async fetchFeedUncached(
+    feed: RSSFeed,
+    limit: number,
+    callerSignal?: AbortSignal,
+  ): Promise<NewsArticle[]> {
+    let releaseSlot: (() => void) | undefined;
+    const startedAt = Date.now();
+    const controller = new AbortController();
+    let timedOut = false;
+    const abortFromCaller = () => controller.abort();
 
-      globalCache.set(cacheKey, articles, this.CACHE_TTL);
-      return articles;
+    try {
+      releaseSlot = await this.acquireFeedSlot(callerSignal);
+      if (callerSignal?.aborted) throw new Error("RSS request aborted");
+      callerSignal?.addEventListener("abort", abortFromCaller, { once: true });
+      const timeout = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.FEED_TIMEOUT_MS);
+
+      try {
+        const response = await fetch(feed.url, {
+          signal: controller.signal,
+          headers: {
+            "User-Agent": "OpenNewsGrid/1.0 (+https://github.com/Aaqibhafeezkhan/OpenNewsGrid)",
+            Accept: "application/rss+xml, application/xml, text/xml, */*",
+          },
+        });
+        if (!response.ok) {
+          const error = new Error(`RSS upstream returned HTTP ${response.status}`) as Error & { status?: number };
+          error.status = response.status;
+          throw error;
+        }
+
+        const parsed = await rssParser.parseString(await response.text());
+        const articles: NewsArticle[] = [];
+        parsed.items?.slice(0, limit).forEach((item, idx) => {
+          const article = this.transformRSSItem(item, feed.source, idx);
+          if (article) articles.push(article);
+        });
+
+        this.sourceHealth.set(feed.source.id, {
+          consecutiveFailures: 0,
+          cooldownUntil: 0,
+          lastSuccessAt: Date.now(),
+          lastFailureCategory: null,
+        });
+        globalCache.set(`${feed.source.id}:${limit}`, articles, this.CACHE_TTL);
+        console.info(JSON.stringify({
+          event: "rss_feed_fetch",
+          outcome: "success",
+          sourceId: feed.source.id,
+          durationMs: Date.now() - startedAt,
+          articleCount: articles.length,
+        }));
+        return articles;
+      } finally {
+        clearTimeout(timeout);
+      }
     } catch (error) {
-      console.error(`RSS fetch error for ${feed.source.name}:`, error);
+      const status = typeof error === "object" && error !== null && "status" in error
+        ? Number((error as { status?: unknown }).status)
+        : undefined;
+      const category = timedOut
+        ? "timeout"
+        : callerSignal?.aborted
+          ? "cancelled"
+          : Number.isFinite(status) && status
+            ? "http"
+            : error instanceof SyntaxError || (error instanceof Error && /xml|parse|entity|attribute/i.test(error.message))
+              ? "parse"
+              : "network";
+      const previous = this.sourceHealth.get(feed.source.id);
+      const failures = category === "cancelled" ? previous?.consecutiveFailures || 0 : (previous?.consecutiveFailures || 0) + 1;
+      const cooldownUntil = failures >= this.CIRCUIT_FAILURE_THRESHOLD
+        ? Date.now() + this.CIRCUIT_COOLDOWN_MS
+        : 0;
+      this.sourceHealth.set(feed.source.id, {
+        consecutiveFailures: failures,
+        cooldownUntil,
+        lastSuccessAt: previous?.lastSuccessAt || null,
+        lastFailureCategory: category,
+      });
+      if (category !== "cancelled") {
+        console.warn(JSON.stringify({
+          event: "rss_feed_fetch",
+          outcome: "failure",
+          sourceId: feed.source.id,
+          durationMs: Date.now() - startedAt,
+          category,
+          ...(Number.isFinite(status) && status ? { status } : {}),
+          consecutiveFailures: failures,
+          circuitOpen: cooldownUntil > 0,
+        }));
+      }
       return [];
+    } finally {
+      callerSignal?.removeEventListener("abort", abortFromCaller);
+      releaseSlot?.();
     }
   }
 
@@ -4467,6 +4616,7 @@ export class RSSAggregator {
     category?: string,
     limitPerFeed: number = 5,
     maxFeeds: number = 50,
+    signal?: AbortSignal,
   ): Promise<NewsArticle[]> {
     const cacheKey = generateCacheKey("all-rss", {
       category,
@@ -4488,7 +4638,7 @@ export class RSSAggregator {
     for (let i = 0; i < feeds.length; i += batchSize) {
       const batch = feeds.slice(i, i + batchSize);
       const results = await Promise.allSettled(
-        batch.map((feed) => this.fetchFeed(feed, limitPerFeed)),
+        batch.map((feed) => this.fetchFeed(feed, limitPerFeed, signal)),
       );
 
       results.forEach((result) => {
@@ -4519,6 +4669,7 @@ export class RSSAggregator {
   async fetchByRegion(
     regionId: string,
     limit: number = 30,
+    signal?: AbortSignal,
   ): Promise<NewsArticle[]> {
     const cacheKey = `region-rss:${regionId}:${limit}`;
     const cached = globalCache.get<NewsArticle[]>(cacheKey);
@@ -4685,7 +4836,7 @@ export class RSSAggregator {
 
     const allArticles: NewsArticle[] = [];
     const results = await Promise.allSettled(
-      feeds.slice(0, 20).map((feed) => this.fetchFeed(feed, 3)),
+      feeds.slice(0, 20).map((feed) => this.fetchFeed(feed, 3, signal)),
     );
 
     results.forEach((result) => {

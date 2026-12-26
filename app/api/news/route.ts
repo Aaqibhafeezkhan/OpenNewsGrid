@@ -16,9 +16,10 @@ function positiveInt(value: string | null, fallback: number, max: number): numbe
 }
 
 export async function GET(request: Request) {
+  let action = "unknown";
   try {
     const { searchParams } = new URL(request.url);
-    const action = searchParams.get("action") || "top";
+    action = searchParams.get("action") || "top";
     const category = searchParams.get("category") || undefined;
     const rawQuery = searchParams.get("q") || "";
     const query = rawQuery.trim().slice(0, MAX_QUERY_LENGTH);
@@ -35,24 +36,24 @@ export async function GET(request: Request) {
 
     switch (action) {
       case "breaking":
-        data = await getBreakingNews(limit);
+        data = await getBreakingNews(limit, request.signal);
         break;
       case "top":
-        data = await getTopStories(category, limit);
+        data = await getTopStories(category, limit, request.signal);
         break;
       case "search": {
         const searchFilters: NewsFilters = { category, country, language };
-        data = await searchNews(query, searchFilters, page, limit);
+        data = await searchNews(query, searchFilters, page, limit, request.signal);
         break;
       }
       case "category":
-        data = await getNewsByCategory(category || "general", page, limit);
+        data = await getNewsByCategory(category || "general", page, limit, request.signal);
         break;
     }
 
     return NextResponse.json({ success: true, data, meta: { action, page, limit, timestamp: new Date().toISOString() } });
   } catch (error) {
-    console.error("News API error:", error);
-    return NextResponse.json({ success: false, error: "Failed to fetch news", message: error instanceof Error ? error.message : "Unknown error" }, { status: 500 });
+    console.error(JSON.stringify({ event: "news_api_request", outcome: "failure", action, errorName: error instanceof Error ? error.name : "UnknownError" }));
+    return NextResponse.json({ success: false, error: "Failed to fetch news" }, { status: 500 });
   }
 }
