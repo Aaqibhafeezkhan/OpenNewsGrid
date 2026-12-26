@@ -3,6 +3,7 @@ import "./globals.css";
 import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { ThemeProvider } from "@/components/theme-provider";
+import { SkipLink } from "@/components/skip-link";
 
 export const metadata: Metadata = {
   title: "OpenNewsGrid - Real-Time World News Aggregation",
@@ -52,8 +53,9 @@ export default function RootLayout({
       </head>
       <body className="min-h-screen bg-gray-50 dark:bg-gray-900 transition-colors">
         <ThemeProvider>
+          <SkipLink href="#main-content">Skip to main content</SkipLink>
           <Header />
-          <main className="min-h-[calc(100vh-300px)]">{children}</main>
+          <main id="main-content" tabIndex={-1} className="min-h-[calc(100vh-300px)] focus:outline-none">{children}</main>
           <Footer />
         </ThemeProvider>
       </body>
