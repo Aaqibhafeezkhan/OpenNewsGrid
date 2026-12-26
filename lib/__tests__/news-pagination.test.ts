@@ -8,7 +8,7 @@ jest.mock("../rss-aggregator", () => ({
 }));
 
 import { globalCache } from "../cache";
-import { rssAggregator } from "../rss-aggregator";
+import { ALL_RSS_FEEDS, rssAggregator } from "../rss-aggregator";
 import { newsAggregator } from "../news-aggregator";
 import { NewsArticle } from "@/types";
 
@@ -36,9 +36,23 @@ const makeArticle = (
   ...overrides,
 });
 
+const makeFeed = (index: number, country = "us") => ({
+  url: `https://feed-${index}.example/rss`,
+  category: "general",
+  source: {
+    id: `feed-${index}`,
+    name: `Feed ${index}`,
+    url: `https://feed-${index}.example`,
+    category: "general",
+    language: "en",
+    country,
+  },
+});
+
 describe("news search pagination", () => {
   beforeEach(() => {
     globalCache.clear();
+    ALL_RSS_FEEDS.splice(0, ALL_RSS_FEEDS.length);
     jest.clearAllMocks();
   });
 
@@ -69,6 +83,42 @@ describe("news search pagination", () => {
 
     expect(rssAggregator.fetchAllFeeds).toHaveBeenCalledWith(undefined, 5, 60);
     expect(results).toHaveLength(50);
+  });
+
+  it("requests enough items per feed to fill a date-filtered general search window", async () => {
+    ALL_RSS_FEEDS.push(...Array.from({ length: 60 }, (_, index) => makeFeed(index + 1)));
+    const articles = Array.from({ length: 500 }, (_, index) => makeArticle(index + 1));
+    jest.mocked(rssAggregator.fetchAllFeeds).mockResolvedValue(articles);
+
+    const results = await newsAggregator.fetchAllSources({
+      from: "2025-01-01T00:00:00.000Z",
+      to: "2027-01-01T00:00:00.000Z",
+    });
+
+    expect(rssAggregator.fetchAllFeeds).toHaveBeenCalledWith(undefined, 9, 60);
+    expect(results).toHaveLength(20);
+  });
+
+  it("requests enough items per feed to fill a country-filtered date search window", async () => {
+    ALL_RSS_FEEDS.push(...Array.from({ length: 20 }, (_, index) => makeFeed(index + 1)));
+    let articleIndex = 1;
+    jest.mocked(rssAggregator.fetchFeed).mockImplementation(async (feed, limit = 5) =>
+      Array.from({ length: limit }, () => makeArticle(articleIndex++, {
+        source: feed.source,
+        country: feed.source.country,
+        publishedAt: "2026-01-01T12:00:00.000Z",
+      })),
+    );
+
+    const results = await newsAggregator.fetchAllSources({
+      country: "us",
+      from: "2026-01-01T00:00:00.000Z",
+      to: "2026-01-02T00:00:00.000Z",
+    });
+
+    expect(rssAggregator.fetchFeed).toHaveBeenCalledTimes(20);
+    expect(rssAggregator.fetchFeed.mock.calls.every(([, limit]) => limit === 25)).toBe(true);
+    expect(results).toHaveLength(20);
   });
 
   it("finds a date range beyond the newest articles", async () => {
