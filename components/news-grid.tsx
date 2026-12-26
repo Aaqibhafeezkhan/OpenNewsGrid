@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NewsCard } from "./news-card";
 import { NewsCardSkeleton } from "./skeletons";
 import { NewsArticle, AggregatedStory } from "@/types";
@@ -12,7 +12,8 @@ interface NewsGridProps {
   stories?: AggregatedStory[];
   isLoading?: boolean;
   hasMore?: boolean;
-  onLoadMore?: () => void | Promise<void>;
+  onLoadMore?: () => void | Promise<void | number>;
+  announceResults?: boolean;
   variant?: "default" | "compact" | "horizontal";
   columns?: 1 | 2 | 3 | 4;
   showFeatured?: boolean;
@@ -35,8 +36,14 @@ export function NewsGrid({
   variant = "default",
   columns = 3,
   showFeatured = true,
+  announceResults = false,
 }: NewsGridProps) {
   const [loadMoreState, setLoadMoreState] = useState<"idle" | "loading" | "error">("idle");
+  const [announcement, setAnnouncement] = useState("");
+  const [focusTarget, setFocusTarget] = useState<"button" | "status" | null>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const announcedCountRef = useRef<number | null>(null);
   const loadingMore = loadMoreState === "loading";
 
   const items = stories
@@ -60,16 +67,66 @@ export function NewsGrid({
           }) as AggregatedStory,
       );
 
+  useEffect(() => {
+    if (!announceResults) return;
+    if (isLoading) {
+      announcedCountRef.current = null;
+      setAnnouncement("Loading results.");
+      return;
+    }
+    if (announcedCountRef.current === items.length) return;
+    announcedCountRef.current = items.length;
+    setAnnouncement(
+      items.length === 0
+        ? "No results available."
+        : `${items.length} result${items.length === 1 ? "" : "s"} available.`,
+    );
+  }, [announceResults, isLoading, items.length]);
+
+  useEffect(() => {
+    if (!focusTarget) return;
+    if (focusTarget === "button") buttonRef.current?.focus();
+    else statusRef.current?.focus();
+    setFocusTarget(null);
+  }, [focusTarget, loadMoreState, hasMore]);
+
   const handleLoadMore = async () => {
     if (!onLoadMore || loadingMore) return;
+    const previousCount = items.length;
     setLoadMoreState("loading");
     try {
-      await onLoadMore();
+      const added = await onLoadMore();
       setLoadMoreState("idle");
+      if (typeof added === "number") {
+        const total = previousCount + added;
+        announcedCountRef.current = total;
+        setAnnouncement(
+          added === 0
+            ? `No additional results loaded. ${total} result${total === 1 ? "" : "s"} available.`
+            : `More results loaded. ${total} result${total === 1 ? "" : "s"} available.`,
+        );
+      } else {
+        setAnnouncement("More results loaded.");
+      }
+      setFocusTarget("status");
     } catch {
       setLoadMoreState("error");
+      setFocusTarget("button");
     }
   };
+
+  const status = (announceResults || onLoadMore) ? (
+    <p
+      ref={statusRef}
+      tabIndex={-1}
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      className="sr-only"
+    >
+      {announcement}
+    </p>
+  ) : null;
 
   const getGridClasses = () => {
     switch (columns) {
@@ -88,10 +145,13 @@ export function NewsGrid({
 
   if (isLoading) {
     return (
-      <div className={`grid ${getGridClasses()} gap-6`}>
-        {Array.from({ length: 6 }).map((_, i) => (
-          <NewsCardSkeleton key={i} variant={variant} />
-        ))}
+      <div aria-busy="true">
+        {status}
+        <div className={`grid ${getGridClasses()} gap-6`}>
+          {Array.from({ length: 6 }).map((_, i) => (
+            <NewsCardSkeleton key={i} variant={variant} />
+          ))}
+        </div>
       </div>
     );
   }
@@ -99,6 +159,7 @@ export function NewsGrid({
   if (items.length === 0) {
     return (
       <div className="text-center py-16">
+        {status}
         <p className="text-gray-500 dark:text-gray-400 text-lg">
           No live news articles are available right now.
         </p>
@@ -114,6 +175,7 @@ export function NewsGrid({
 
   return (
     <div className="space-y-8">
+      {status}
       {featuredItem && (
         <div className="mb-8">
           <NewsCard story={featuredItem} variant="featured" />
@@ -148,6 +210,8 @@ export function NewsGrid({
             </p>
           )}
           <button
+            ref={buttonRef}
+            type="button"
             onClick={handleLoadMore}
             disabled={loadingMore}
             className="flex items-center gap-2 px-6 py-3 bg-primary text-white rounded-lg font-medium hover:bg-primary-dark transition-colors disabled:opacity-50"
