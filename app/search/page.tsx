@@ -33,6 +33,12 @@ function SearchContent() {
   const [hasMore, setHasMore] = useState(true);
   const [searchError, setSearchError] = useState(false);
   const latestSearch = useRef(0);
+  const activeSearch = useRef<AbortController | null>(null);
+
+  useEffect(() => () => {
+    latestSearch.current += 1;
+    activeSearch.current?.abort();
+  }, []);
 
   useEffect(() => {
     // Follow the URL, for example after Back, but leave a date alone that is still being typed.
@@ -60,6 +66,11 @@ function SearchContent() {
   ) => {
     // A newer search replaces this one, so its results must not arrive on top of the newer ones.
     const search = pageNum === 1 ? ++latestSearch.current : latestSearch.current;
+    if (pageNum === 1) {
+      activeSearch.current?.abort();
+      activeSearch.current = new AbortController();
+    }
+    const signal = activeSearch.current?.signal;
     if (reversedDates) {
       setIsLoading(false);
       return 0;
@@ -81,6 +92,7 @@ function SearchContent() {
         },
         pageNum,
         20,
+        signal,
       );
       if (!isLatestSearch(search, latestSearch.current)) return 0;
       if (pageNum === 1) {
@@ -92,6 +104,7 @@ function SearchContent() {
       setPage(pageNum);
       return results.length;
     } catch (error) {
+      if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) return 0;
       if (!isLatestSearch(search, latestSearch.current)) return 0;
       console.error("Search error:", error);
       if (pageNum > 1) throw error;
@@ -182,6 +195,9 @@ function SearchContent() {
             <button
               type="button"
               onClick={() => setShowFilters(!showFilters)}
+              aria-label="Toggle search filters"
+              aria-expanded={showFilters}
+              aria-controls="search-filters"
               className={`px-4 py-3 rounded-lg border font-medium transition-colors ${
                 showFilters
                   ? "bg-primary text-white border-primary"
@@ -200,7 +216,7 @@ function SearchContent() {
 
           {/* Filters */}
           {showFilters && (
-            <div className="bg-white dark:bg-gray-800 rounded-lg p-4 shadow mb-4">
+            <div id="search-filters" className="bg-white dark:bg-gray-800 rounded-lg p-4 shadow mb-4">
               <div className="grid md:grid-cols-3 gap-4">
                 {/* Category Filter */}
                 <div>

@@ -182,3 +182,18 @@ it("shows an alert and an empty announcement when search fails", async () => {
     log.mockRestore();
   }
 });
+
+it("aborts an in-flight search request when the search page unmounts", async () => {
+  let receivedSignal: AbortSignal | undefined;
+  jest.mocked(searchNews).mockImplementation((_query, _filters, _page, _limit, signal) => {
+    receivedSignal = signal;
+    return new Promise<NewsArticle[]>(() => {});
+  });
+
+  await act(async () => root.render(<SearchPage />));
+  expect(receivedSignal).toBeInstanceOf(AbortSignal);
+  expect(receivedSignal?.aborted).toBe(false);
+
+  await act(async () => root.render(null));
+  expect(receivedSignal?.aborted).toBe(true);
+});

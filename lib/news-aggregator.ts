@@ -1,7 +1,7 @@
 import { AggregatedStory, NewsArticle, NewsFilters } from "@/types";
 import { globalCache, generateCacheKey } from "./cache";
 import { calculateSimilarity, estimateReadTime, extractKeywords, generateId } from "./utils";
-import { ALL_RSS_FEEDS, rssAggregator } from "./rss-aggregator";
+import { ALL_RSS_FEEDS, mapWithConcurrency, rssAggregator } from "./rss-aggregator";
 import { isValidHttpUrl } from "./url-utils";
 
 const CACHE_TTL = 5 * 60 * 1000;
@@ -99,7 +99,7 @@ class NewsAggregator {
       await rssAggregator.fetchAllFeeds(category, limitPerFeed, MAX_FEEDS, signal),
     ).slice(0, limit);
 
-    globalCache.set(cacheKey, articles, CACHE_TTL);
+    if (articles.length > 0) globalCache.set(cacheKey, articles, CACHE_TTL);
     return articles;
   }
 
@@ -118,7 +118,7 @@ class NewsAggregator {
       results.flatMap((result) => (result.status === "fulfilled" ? result.value : [])),
     ).slice(0, limit);
 
-    globalCache.set(cacheKey, articles, CACHE_TTL);
+    if (articles.length > 0) globalCache.set(cacheKey, articles, CACHE_TTL);
     return articles;
   }
 
@@ -215,7 +215,7 @@ class NewsAggregator {
       })
       .slice(0, limit);
 
-    globalCache.set(cacheKey, articles, 60 * 1000);
+    if (articles.length > 0) globalCache.set(cacheKey, articles, 60 * 1000);
     return articles;
   }
 
@@ -226,7 +226,7 @@ class NewsAggregator {
 
     const articles = await this.fetchAllSources({ category, sortBy: "publishedAt" }, 1, Math.max(limit * 3, 30), signal);
     const stories = this.aggregateStories(articles).slice(0, limit);
-    globalCache.set(cacheKey, stories, CACHE_TTL);
+    if (stories.length > 0) globalCache.set(cacheKey, stories, CACHE_TTL);
     return stories;
   }
 

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getBreakingNews, getTopStories, searchNews, getNewsByCategory } from "@/lib/news-aggregator";
+import { getRSSSourceHealthSnapshot } from "@/lib/rss-aggregator";
 import { NewsFilters } from "@/types";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,9 @@ export async function GET(request: Request) {
     let data;
 
     switch (action) {
+      case "health":
+        data = getRSSSourceHealthSnapshot();
+        break;
       case "breaking":
         data = await getBreakingNews(limit, request.signal);
         break;
