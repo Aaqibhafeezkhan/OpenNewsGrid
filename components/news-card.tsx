@@ -41,7 +41,7 @@ export function NewsCard({ article, story, variant = "default" }: NewsCardProps)
   const articleHref = getArticleHref(data.primaryArticle);
   const favicon = getSourceFavicon(source.url);
   const content = (children: React.ReactNode) =>
-    articleHref ? <Link href={articleHref} className="block">{children}</Link> : <div>{children}</div>;
+    articleHref ? <Link href={articleHref} aria-label={`Read article: ${data.headline}`} className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">{children}</Link> : <div>{children}</div>;
 
   const sourceBadge = (
     <div className="flex min-w-0 items-center gap-2">
