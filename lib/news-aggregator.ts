@@ -130,14 +130,16 @@ class NewsAggregator {
     const requestedWindow = pageNumber * boundedPageSize;
     if (requestedWindow > MAX_FETCH_WINDOW) return [];
 
+    // The window holds the newest articles, so a date range has to look past the first pages of it.
+    const fetchWindow = filters.from || filters.to ? MAX_FETCH_WINDOW : requestedWindow;
     let articles: NewsArticle[];
 
     if (filters.country) {
-      articles = await this.fetchRSSByCountry(filters.country, requestedWindow);
+      articles = await this.fetchRSSByCountry(filters.country, fetchWindow);
     } else if (filters.category) {
-      articles = await this.fetchRSSFeeds(filters.category, requestedWindow);
+      articles = await this.fetchRSSFeeds(filters.category, fetchWindow);
     } else {
-      articles = await this.fetchRSSFeeds(undefined, requestedWindow);
+      articles = await this.fetchRSSFeeds(undefined, fetchWindow);
     }
 
     if (filters.language) {

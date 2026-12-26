@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { NewsGrid } from "@/components/news-grid";
 import { SkipLink } from "@/components/skip-link";
@@ -9,6 +9,7 @@ import { searchNews } from "@/lib/news-aggregator";
 import { NewsArticle, NewsFilters } from "@/types";
 import { Search, SlidersHorizontal, X } from "lucide-react";
 import { CATEGORIES, COUNTRIES, LANGUAGES } from "@/lib/constants";
+import { dateRangeFilters, isReversedRange, parseDateParam } from "@/lib/date-range";
 
 function SearchContent() {
   const searchParams = useSearchParams();
@@ -20,18 +21,32 @@ function SearchContent() {
   const [articles, setArticles] = useState<NewsArticle[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [filters, setFilters] = useState<NewsFilters>({});
-  const [showFilters, setShowFilters] = useState(false);
+  // The URL holds the dates to search with, and this state what is in the two fields.
+  const from = parseDateParam(searchParams.get("from"));
+  const to = parseDateParam(searchParams.get("to"));
+  const reversedDates = isReversedRange(from, to);
+  const [dateFields, setDateFields] = useState({ from, to });
+  const [showFilters, setShowFilters] = useState(Boolean(from || to));
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
   const [searchError, setSearchError] = useState(false);
+  const latestSearch = useRef(0);
 
   useEffect(() => {
+    // Follow the URL, for example after Back, but leave a date alone that is still being typed.
+    setDateFields((fields) => ({
+      from: parseDateParam(fields.from) === from ? fields.from : from,
+      to: parseDateParam(fields.to) === to ? fields.to : to,
+    }));
+    setArticles([]);
+    setHasMore(false);
+    setPage(1);
     if (initialQuery) {
       performSearch(initialQuery, 1);
     } else {
       setIsLoading(false);
     }
-  }, [initialQuery]);
+  }, [initialQuery, from, to]);
 
   const performSearch = async (
     searchQuery: string,
@@ -39,6 +54,12 @@ function SearchContent() {
     searchFilters: NewsFilters = filters,
     searchSort: "latest" | "relevance" = sortBy,
   ) => {
+    // A newer search replaces this one, so its results must not arrive on top of the newer ones.
+    const search = pageNum === 1 ? ++latestSearch.current : latestSearch.current;
+    if (reversedDates) {
+      setIsLoading(false);
+      return 0;
+    }
     if (pageNum === 1) {
       setIsLoading(true);
       setSearchError(false);
@@ -46,10 +67,15 @@ function SearchContent() {
     try {
       const results = await searchNews(
         searchQuery,
-        { ...searchFilters, sortBy: searchSort === "relevance" ? "relevance" : "publishedAt" },
+        {
+          ...searchFilters,
+          ...dateRangeFilters(from, to),
+          sortBy: searchSort === "relevance" ? "relevance" : "publishedAt",
+        },
         pageNum,
         20,
       );
+      if (search !== latestSearch.current) return 0;
       if (pageNum === 1) {
         setArticles(results);
       } else {
@@ -59,12 +85,13 @@ function SearchContent() {
       setPage(pageNum);
       return results.length;
     } catch (error) {
+      if (search !== latestSearch.current) return 0;
       console.error("Search error:", error);
       if (pageNum > 1) throw error;
       setSearchError(true);
       return 0;
     } finally {
-      if (pageNum === 1) setIsLoading(false);
+      if (pageNum === 1 && search === latestSearch.current) setIsLoading(false);
     }
   };
 
@@ -90,6 +117,17 @@ function SearchContent() {
     if (query) {
       performSearch(query, 1, newFilters, sortBy);
     }
+  };
+
+  const updateDate = (key: "from" | "to", value: string) => {
+    setDateFields({ ...dateFields, [key]: value });
+
+    // The search follows the URL. Replace the history entry, because one date can take several changes to type.
+    const url = new URL(window.location.href);
+    const date = parseDateParam(value);
+    if (date) url.searchParams.set(key, date);
+    else url.searchParams.delete(key);
+    window.history.replaceState({}, "", url);
   };
 
   const handleSortChange = (nextSort: "latest" | "relevance") => {
@@ -211,7 +249,34 @@ function SearchContent() {
                     ))}
                   </select>
                 </div>
+
+                {/* Date Range Filter */}
+                {([["from", "From date"], ["to", "To date"]] as const).map(([key, label]) => (
+                  <div key={key}>
+                    <label
+                      htmlFor={`search-${key}`}
+                      className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
+                    >
+                      {label}
+                    </label>
+                    <input
+                      id={`search-${key}`}
+                      type="date"
+                      max="9999-12-31"
+                      value={dateFields[key]}
+                      onChange={(e) => updateDate(key, e.target.value)}
+                      aria-invalid={reversedDates}
+                      aria-describedby={reversedDates ? "search-dates-error" : undefined}
+                      className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                    />
+                  </div>
+                ))}
               </div>
+              {reversedDates && (
+                <p id="search-dates-error" role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">
+                  The from date must not be after the to date. Change one of them to see results.
+                </p>
+              )}
 
               {/* Active Filters */}
               {(filters.category || filters.country || filters.language) && (
@@ -271,7 +336,7 @@ function SearchContent() {
           aria-busy={isLoading && page === 1}
           className="focus:outline-none"
         >
-        {query ? (
+        {reversedDates ? null : query ? (
           <>
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-lg font-semibold text-gray-900 dark:text-white">

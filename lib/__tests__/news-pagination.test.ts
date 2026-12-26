@@ -71,6 +71,20 @@ describe("news search pagination", () => {
     expect(results).toHaveLength(50);
   });
 
+  it("finds a date range beyond the newest articles", async () => {
+    const articles = Array.from({ length: 100 }, (_, index) => makeArticle(index + 1));
+    jest.mocked(rssAggregator.fetchAllFeeds).mockResolvedValue(articles);
+    const range = { from: articles[69].publishedAt, to: articles[59].publishedAt };
+
+    const results = await newsAggregator.fetchAllSources(range, 1, 10);
+    const rest = await newsAggregator.fetchAllSources(range, 2, 10);
+
+    expect(results.map((article) => article.id)).toEqual(
+      Array.from({ length: 10 }, (_, index) => `article-${index + 60}`),
+    );
+    expect(rest.map((article) => article.id)).toEqual(["article-70"]);
+  });
+
   it("breaks equal relevance scores deterministically by date and source", async () => {
     const sharedDate = "2026-01-01T00:00:00.000Z";
     const articles = [
