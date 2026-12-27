@@ -123,7 +123,8 @@ html {
   transition: transform 0.5s ease;
 }
 
-.image-zoom:hover img {
+.image-zoom:hover img,
+.news-card:hover .image-zoom img {
   transform: scale(1.05);
 }
 

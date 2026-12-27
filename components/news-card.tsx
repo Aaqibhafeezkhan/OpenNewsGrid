@@ -5,7 +5,7 @@ import { ResilientImage } from "@/components/resilient-image";
 import { Clock, ExternalLink, Globe2 } from "lucide-react";
 import { NewsArticle, AggregatedStory } from "@/types";
 import { formatTimeAgo, estimateReadTime, truncateText, getFlagEmoji } from "@/lib/utils";
-import { getArticleHref, getSourceFavicon } from "@/lib/url-utils";
+import { getArticleHref, getSourceFavicon, isValidHttpUrl } from "@/lib/url-utils";
 
 interface NewsCardProps {
   article?: NewsArticle;
@@ -40,8 +40,31 @@ export function NewsCard({ article, story, variant = "default" }: NewsCardProps)
   const sourceLabel = hasMultipleSources ? `${data.sources.length} sources` : source.name;
   const articleHref = getArticleHref(data.primaryArticle);
   const favicon = getSourceFavicon(source.url);
-  const content = (children: React.ReactNode) =>
-    articleHref ? <Link href={articleHref} aria-label={`Read article: ${data.headline}`} className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">{children}</Link> : <div>{children}</div>;
+  // The story link covers the card instead of containing it, so that the publisher
+  // link can lie above it. A link must not contain another one.
+  const content = (children: React.ReactNode) => (
+    <>
+      {articleHref && (
+        <Link href={articleHref} aria-label={`Read article: ${data.headline}`} className="absolute inset-0 z-10 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary" />
+      )}
+      <div>{children}</div>
+    </>
+  );
+
+  const sourceName = (className: string) =>
+    !hasMultipleSources && isValidHttpUrl(source.url) ? (
+      <a
+        href={source.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={`Visit ${source.name} (opens in a new tab)`}
+        className={`relative z-20 -my-1 rounded py-1 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${className}`}
+      >
+        {source.name}
+      </a>
+    ) : (
+      <span className={className}>{sourceLabel}</span>
+    );
 
   const sourceBadge = (
     <div className="flex min-w-0 items-center gap-2">
@@ -50,13 +73,13 @@ export function NewsCard({ article, story, variant = "default" }: NewsCardProps)
       ) : (
         <Globe2 className="h-4 w-4 shrink-0 text-primary" />
       )}
-      <span className="truncate font-medium text-primary">{sourceLabel}</span>
+      {sourceName("truncate font-medium text-primary")}
     </div>
   );
 
   if (variant === "featured") {
     return (
-      <article className="group relative overflow-hidden rounded-xl bg-white shadow-lg transition-all duration-300 hover:shadow-2xl dark:bg-gray-800">
+      <article className="group relative isolate overflow-hidden rounded-xl bg-white shadow-lg transition-all duration-300 hover:shadow-2xl dark:bg-gray-800">
         {content(
           <div className="grid gap-0 md:grid-cols-2">
             <div className="relative h-64 min-h-[300px] overflow-hidden md:h-full">
@@ -87,7 +110,7 @@ export function NewsCard({ article, story, variant = "default" }: NewsCardProps)
 
   if (variant === "horizontal") {
     return (
-      <article className="group flex gap-4 overflow-hidden rounded-lg bg-white shadow transition-all duration-300 hover:shadow-lg dark:bg-gray-800">
+      <article className="group relative isolate flex gap-4 overflow-hidden rounded-lg bg-white shadow transition-all duration-300 hover:shadow-lg dark:bg-gray-800">
         {content(
           <div className="flex flex-1 gap-4 p-4">
             <div className="relative h-24 w-32 shrink-0 overflow-hidden rounded-lg md:h-28 md:w-40">
@@ -106,13 +129,13 @@ export function NewsCard({ article, story, variant = "default" }: NewsCardProps)
 
   if (variant === "compact") {
     return (
-      <article className="group">
+      <article className="group relative isolate">
         {content(
           <div className="flex items-start gap-3 border-b border-gray-100 py-3 last:border-0 dark:border-gray-700">
             <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg"><ResilientImage src={data.imageUrl} alt={data.headline} fill className="object-cover" sizes="64px" /></div>
             <div className="min-w-0 flex-1">
               <h4 className="line-clamp-2 text-sm font-medium text-gray-900 transition-colors group-hover:text-primary dark:text-white">{data.headline}</h4>
-              <div className="mt-1 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400"><span className="truncate">{sourceLabel}</span><span>•</span><span>{formatTimeAgo(data.publishedAt)}</span></div>
+              <div className="mt-1 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">{sourceName("truncate")}<span>•</span><span>{formatTimeAgo(data.publishedAt)}</span></div>
             </div>
           </div>,
         )}
@@ -121,7 +144,7 @@ export function NewsCard({ article, story, variant = "default" }: NewsCardProps)
   }
 
   return (
-    <article className="news-card group overflow-hidden rounded-xl bg-white shadow transition-all duration-300 hover:shadow-xl dark:bg-gray-800">
+    <article className="news-card group relative isolate overflow-hidden rounded-xl bg-white shadow transition-all duration-300 hover:shadow-xl dark:bg-gray-800">
       {content(
         <>
           <div className="image-zoom relative h-48 overflow-hidden">
@@ -135,7 +158,7 @@ export function NewsCard({ article, story, variant = "default" }: NewsCardProps)
             <p className="mb-3 line-clamp-2 text-sm text-gray-600 dark:text-gray-300">{truncateText(data.summary, 120)}</p>
             <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
               <div className="flex items-center gap-3"><span>{formatTimeAgo(data.publishedAt)}</span><span className="flex items-center gap-1"><Clock className="h-3 w-3" />{readTime} min</span></div>
-              {data.countries.length > 0 && <span className="text-base" title={`Countries: ${data.countries.join(", ")}`}>{data.countries.slice(0, 2).map((c) => getFlagEmoji(c)).join(" ")}</span>}
+              {data.countries.length > 0 && <span className="relative z-20 text-base" title={`Countries: ${data.countries.join(", ")}`}>{data.countries.slice(0, 2).map((c) => getFlagEmoji(c)).join(" ")}</span>}
             </div>
           </div>
         </>,
