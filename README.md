@@ -151,9 +151,9 @@ Query parameters:
 
 - `action`: `breaking`, `top`, `search`, `category`
 - `category`: Category slug
-- `q`: Search query
-- `page`: Page number
-- `limit`: Results per page
+- `q`: Search query, up to 200 characters
+- `page`: Page number, a whole number from 1 to 1000 (default 1)
+- `limit`: Results per page, a whole number from 1 to 50 (default 20)
 - `country`: Country code
 - `language`: Language code
 
@@ -163,6 +163,8 @@ Example:
 GET /api/news?action=top&category=technology&limit=20
 GET /api/news?action=search&q=climate&country=us
 ```
+
+A `page`, `limit` or `q` outside these limits, such as `page=0`, `limit=2abc` or `limit=51`, gets status 400 and an `error` that names the parameter.
 
 ## Customization
 
