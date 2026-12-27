@@ -9,6 +9,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,5 +17,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx jest --runInBand lib/__tests__/source-directory.test.ts components/__tests__/sources-page.test.tsx
+      - name: Run source-directory tests
+        run: npx jest --runInBand lib/__tests__/source-directory.test.ts components/__tests__/sources-page.test.tsx
+        timeout-minutes: 5
       - run: npm run build

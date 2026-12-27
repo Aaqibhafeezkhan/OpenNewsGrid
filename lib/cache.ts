@@ -67,7 +67,15 @@ class MemoryCache {
 export const globalCache = new MemoryCache();
 
 if (typeof globalThis !== "undefined") {
-  setInterval(() => globalCache.cleanup(), 10 * 60 * 1000);
+  const cleanupInterval = setInterval(() => globalCache.cleanup(), 10 * 60 * 1000);
+  if (
+    cleanupInterval !== null &&
+    typeof cleanupInterval === "object" &&
+    "unref" in cleanupInterval &&
+    typeof cleanupInterval.unref === "function"
+  ) {
+    cleanupInterval.unref();
+  }
 }
 
 export function generateCacheKey(
