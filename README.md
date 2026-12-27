@@ -11,6 +11,7 @@ A real-time global news aggregation platform built with Next.js 15, TypeScript, 
 - **Multi-Source Coverage**: NewsAPI, GNews, and 300+ RSS feeds
 - **Regional Browsing**: Browse by continent, country, or region
 - **Category Filtering**: 10 news categories with dedicated pages
+- **Source Directory**: `/sources` lists the configured RSS sources, with country, language, and category filters
 - **Search & Filters**: Full-text search with category, country, language, and date range filters
 - **Dark Mode**: Automatic theme switching with system preference detection
 - **Responsive Design**: Mobile-first design optimized for all devices
@@ -42,6 +43,7 @@ news-aggregator/
 │   ├── api/news/          # API routes
 │   ├── [category]/        # Category pages (world, tech, business, etc.)
 │   ├── search/            # Search page
+│   ├── sources/           # Source directory
 │   ├── article/           # Article detail page
 │   ├── layout.tsx         # Root layout
 │   ├── page.tsx           # Homepage

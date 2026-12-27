@@ -127,6 +127,12 @@ export function Footer() {
             </p>
             <div className="flex gap-6 text-sm">
               <Link
+                href="/sources"
+                className="text-gray-500 hover:text-white transition-colors"
+              >
+                News Sources
+              </Link>
+              <Link
                 href="/legacy"
                 className="text-gray-500 hover:text-white transition-colors"
               >

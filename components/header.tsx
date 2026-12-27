@@ -128,6 +128,12 @@ export function Header() {
             >
               Countries
             </Link>
+            <Link
+              href="/sources"
+              className="text-gray-600 dark:text-gray-300 hover:text-primary dark:hover:text-white"
+            >
+              Sources
+            </Link>
             {REGIONS.slice(0, 4).map((region) => (
               <Link
                 key={region.id}
