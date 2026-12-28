@@ -3,10 +3,6 @@
 import Link from "next/link";
 import {
   Globe,
-  Twitter,
-  Facebook,
-  Instagram,
-  Youtube,
   Mail,
 } from "lucide-react";
 import { CATEGORIES, REGIONS, COUNTRIES } from "@/lib/constants";
@@ -28,32 +24,9 @@ export function Footer() {
               Your trusted source for real-time news from thousands of global
               sources. Breaking stories from every corner of the world.
             </p>
-            <div className="flex gap-4">
-              <a
-                href="#"
-                className="text-gray-400 hover:text-white transition-colors"
-              >
-                <Twitter className="h-5 w-5" />
-              </a>
-              <a
-                href="#"
-                className="text-gray-400 hover:text-white transition-colors"
-              >
-                <Facebook className="h-5 w-5" />
-              </a>
-              <a
-                href="#"
-                className="text-gray-400 hover:text-white transition-colors"
-              >
-                <Instagram className="h-5 w-5" />
-              </a>
-              <a
-                href="#"
-                className="text-gray-400 hover:text-white transition-colors"
-              >
-                <Youtube className="h-5 w-5" />
-              </a>
-            </div>
+            <p className="text-gray-500 text-sm mb-6">
+              Social media channels are not available yet.
+            </p>
           </div>
 
           {/* Categories */}
