@@ -4172,6 +4172,18 @@ export const ADDITIONAL_FEEDS: RSSFeed[] = [
     },
   },
   {
+    url: "https://healthvietnam.com/feed.xml",
+    category: "health",
+    source: {
+      id: "health-vietnam",
+      name: "Health Vietnam",
+      url: "https://healthvietnam.com",
+      category: "health",
+      language: "vi",
+      country: "vn",
+    },
+  },
+  {
     url: "https://www.espn.com/espn/rss/news",
     category: "sports",
     source: {
