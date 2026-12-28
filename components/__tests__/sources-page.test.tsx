@@ -37,4 +37,12 @@ describe("sources page", () => {
     expect(html).toContain("No configured source matches these filters.");
     expect(html).toContain('<option value="zz" selected="">zz (no sources)</option>');
   });
+
+  it("offers a labelled OPML download of the configured sources", async () => {
+    const html = await render({});
+    expect(html).toContain('href="/api/sources/opml"');
+    expect(html).toContain('download="opennewsgrid-sources.opml"');
+    expect(html).toContain("Download OPML");
+    expect(html).toContain("file of all configured sources for use in a feed reader");
+  });
 });
