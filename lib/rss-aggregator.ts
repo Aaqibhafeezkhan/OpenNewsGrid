@@ -111,7 +111,18 @@ export const GLOBAL_RSS_FEEDS: RSSFeed[] = [
       country: "jp",
     },
   },
-  { url: "https://nippon-np.jp/feed.xml", category: "general", source: { id: "nippon-shimbun", name: "Nippon Shimbun (日本新聞)", url: "https://nippon-np.jp", category: "general", language: "ja", country: "jp" } },  { url: "https://joho-todai.com/en/rss/", category: "technology", source: { id: "joho-no-todai", name: "Joho no Todai", url: "https://joho-todai.com/en/", category: "technology", language: "en", country: "jp" } },
+  {
+    url: "https://joho-todai.com/en/rss/",
+    category: "technology",
+    source: {
+      id: "joho-no-todai",
+      name: "Joho no Todai",
+      url: "https://joho-todai.com/en/",
+      category: "technology",
+      language: "en",
+      country: "jp",
+    },
+  },
   {
     url: "https://www.thehindu.com/news/?service=rss",
     category: "general",
