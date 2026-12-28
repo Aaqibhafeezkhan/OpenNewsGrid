@@ -29,8 +29,38 @@ export function estimateReadTime(content: string): number {
   return Math.max(1, Math.ceil(wordCount / wordsPerMinute));
 }
 
+type DateInput = string | Date | null | undefined;
+
+const UNKNOWN_DATE_LABEL = "Date unavailable";
+
+/** Returns the timestamp of a date, or null when it is missing or malformed. */
+function toTimestamp(value: DateInput): number | null {
+  if (!value) return null;
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? null : time;
+}
+
+/** Returns the first valid date as a UTC ISO string, or "" when there is none. */
+export function normalizePublishedAt(...candidates: DateInput[]): string {
+  for (const candidate of candidates) {
+    const time = toTimestamp(candidate);
+    if (time !== null) return new Date(time).toISOString();
+  }
+  return "";
+}
+
+/** Sorts newest first, with missing and malformed dates last. */
+export function comparePublishedAt(a: DateInput, b: DateInput): number {
+  const timeA = toTimestamp(a);
+  const timeB = toTimestamp(b);
+  if (timeA === null || timeB === null) return Number(timeA === null) - Number(timeB === null);
+  return timeB - timeA;
+}
+
 export function formatDate(date: string | Date, locale = "en-US"): string {
-  const d = typeof date === "string" ? new Date(date) : date;
+  const time = toTimestamp(date);
+  if (time === null) return UNKNOWN_DATE_LABEL;
+  const d = new Date(time);
   return d.toLocaleDateString(locale, {
     year: "numeric",
     month: "short",
@@ -39,7 +69,9 @@ export function formatDate(date: string | Date, locale = "en-US"): string {
 }
 
 export function formatTimeAgo(date: string | Date): string {
-  const d = typeof date === "string" ? new Date(date) : date;
+  const time = toTimestamp(date);
+  if (time === null) return UNKNOWN_DATE_LABEL;
+  const d = new Date(time);
   const now = new Date();
   const diffInSeconds = Math.floor((now.getTime() - d.getTime()) / 1000);
 
