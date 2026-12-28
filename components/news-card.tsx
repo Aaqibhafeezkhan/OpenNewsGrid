@@ -1,11 +1,13 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ResilientImage } from "@/components/resilient-image";
-import { Clock, ExternalLink, Globe2 } from "lucide-react";
+import { Check, Clock, Copy, ExternalLink, Globe2 } from "lucide-react";
 import { NewsArticle, AggregatedStory } from "@/types";
 import { formatTimeAgo, estimateReadTime, truncateText, getFlagEmoji } from "@/lib/utils";
-import { getArticleHref, getSourceFavicon } from "@/lib/url-utils";
+import { getArticleHref, getSourceFavicon, isValidHttpUrl } from "@/lib/url-utils";
+import { copyTextToClipboard, type CopyOutcome } from "@/lib/clipboard";
 
 interface NewsCardProps {
   article?: NewsArticle;
@@ -14,6 +16,14 @@ interface NewsCardProps {
 }
 
 export function NewsCard({ article, story, variant = "default" }: NewsCardProps) {
+  const [copyOutcome, setCopyOutcome] = useState<CopyOutcome | "idle">("idle");
+
+  useEffect(() => {
+    if (copyOutcome === "idle") return;
+    const timer = setTimeout(() => setCopyOutcome("idle"), 2500);
+    return () => clearTimeout(timer);
+  }, [copyOutcome]);
+
   const data = story || (article
     ? ({
         id: article.id,
@@ -39,9 +49,53 @@ export function NewsCard({ article, story, variant = "default" }: NewsCardProps)
   const source = data.primaryArticle.source;
   const sourceLabel = hasMultipleSources ? `${data.sources.length} sources` : source.name;
   const articleHref = getArticleHref(data.primaryArticle);
+  const canonicalUrl = isValidHttpUrl(data.primaryArticle.url)
+    ? data.primaryArticle.url
+    : null;
   const favicon = getSourceFavicon(source.url);
   const content = (children: React.ReactNode) =>
     articleHref ? <Link href={articleHref} aria-label={`Read article: ${data.headline}`} className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">{children}</Link> : <div>{children}</div>;
+
+  const handleCopy = async () => {
+    if (!canonicalUrl) return;
+    setCopyOutcome(await copyTextToClipboard(canonicalUrl));
+  };
+
+  const copyMessage =
+    copyOutcome === "copied"
+      ? "Copied"
+      : copyOutcome === "failed"
+        ? "Copy failed"
+        : copyOutcome === "unavailable"
+          ? "Copy unavailable"
+          : "";
+
+  const copyButton = canonicalUrl ? (
+    <div className="absolute right-2 top-2 z-10 flex items-center gap-1">
+      <button
+        type="button"
+        onClick={handleCopy}
+        aria-label={`Copy link: ${data.headline}`}
+        title="Copy link"
+        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/90 text-gray-600 shadow-sm ring-1 ring-black/5 transition-colors hover:bg-white hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 dark:bg-gray-900/85 dark:text-gray-200 dark:hover:bg-gray-900"
+      >
+        {copyOutcome === "copied" ? (
+          <Check className="h-4 w-4" aria-hidden="true" />
+        ) : (
+          <Copy className="h-4 w-4" aria-hidden="true" />
+        )}
+      </button>
+      {copyMessage && (
+        <span
+          role={copyOutcome === "copied" ? "status" : "alert"}
+          aria-live={copyOutcome === "copied" ? "polite" : "assertive"}
+          className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-medium text-white shadow-sm ${copyOutcome === "copied" ? "bg-green-600" : "bg-red-600"}`}
+        >
+          {copyMessage}
+        </span>
+      )}
+    </div>
+  ) : null;
 
   const sourceBadge = (
     <div className="flex min-w-0 items-center gap-2">
@@ -81,47 +135,50 @@ export function NewsCard({ article, story, variant = "default" }: NewsCardProps)
             </div>
           </div>,
         )}
+        {copyButton}
       </article>
     );
   }
 
   if (variant === "horizontal") {
     return (
-      <article className="group flex gap-4 overflow-hidden rounded-lg bg-white shadow transition-all duration-300 hover:shadow-lg dark:bg-gray-800">
+      <article className="group relative flex gap-4 overflow-hidden rounded-lg bg-white shadow transition-all duration-300 hover:shadow-lg dark:bg-gray-800">
         {content(
           <div className="flex flex-1 gap-4 p-4">
             <div className="relative h-24 w-32 shrink-0 overflow-hidden rounded-lg md:h-28 md:w-40">
               <ResilientImage src={data.imageUrl} alt={data.headline} fill className="object-cover transition-transform duration-300 group-hover:scale-105" sizes="160px" />
             </div>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 pr-8">
               <div className="mb-1 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400"><span className="font-medium text-primary">{data.category}</span><span>•</span>{sourceBadge}</div>
               <h3 className="mb-1 line-clamp-2 font-serif text-base font-semibold text-gray-900 transition-colors group-hover:text-primary dark:text-white">{data.headline}</h3>
               <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400"><span>{formatTimeAgo(data.publishedAt)}</span><span>•</span><span className="flex items-center gap-1"><Clock className="h-3 w-3" />{readTime} min</span></div>
             </div>
           </div>,
         )}
+        {copyButton}
       </article>
     );
   }
 
   if (variant === "compact") {
     return (
-      <article className="group">
+      <article className="group relative">
         {content(
           <div className="flex items-start gap-3 border-b border-gray-100 py-3 last:border-0 dark:border-gray-700">
             <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg"><ResilientImage src={data.imageUrl} alt={data.headline} fill className="object-cover" sizes="64px" /></div>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 pr-8">
               <h4 className="line-clamp-2 text-sm font-medium text-gray-900 transition-colors group-hover:text-primary dark:text-white">{data.headline}</h4>
               <div className="mt-1 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400"><span className="truncate">{sourceLabel}</span><span>•</span><span>{formatTimeAgo(data.publishedAt)}</span></div>
             </div>
           </div>,
         )}
+        {copyButton}
       </article>
     );
   }
 
   return (
-    <article className="news-card group overflow-hidden rounded-xl bg-white shadow transition-all duration-300 hover:shadow-xl dark:bg-gray-800">
+    <article className="news-card group relative overflow-hidden rounded-xl bg-white shadow transition-all duration-300 hover:shadow-xl dark:bg-gray-800">
       {content(
         <>
           <div className="image-zoom relative h-48 overflow-hidden">
@@ -140,6 +197,7 @@ export function NewsCard({ article, story, variant = "default" }: NewsCardProps)
           </div>
         </>,
       )}
+      {copyButton}
     </article>
   );
 }
