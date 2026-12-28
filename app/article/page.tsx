@@ -54,7 +54,7 @@ function ArticleContent() {
       const imageUrl = getParam(searchParams, "image", "https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=1200&q=85");
       const sourceName = getParam(searchParams, "source", "News source");
       const sourceUrl = getParam(searchParams, "sourceUrl", url);
-      const publishedAt = getParam(searchParams, "publishedAt", new Date().toISOString());
+      const publishedAt = getParam(searchParams, "publishedAt", "");
       const category = getParam(searchParams, "category", "general");
       const country = getParam(searchParams, "country", "us");
       const language = getParam(searchParams, "language", "en");

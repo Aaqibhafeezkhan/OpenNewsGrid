@@ -1,7 +1,7 @@
 import Parser from "rss-parser";
 import { AggregatedStory, NewsArticle, RSSFeed } from "@/types";
 import { GLOBAL_RSS_FEEDS } from "./rss-aggregator";
-import { extractKeywords, generateId, estimateReadTime } from "./utils";
+import { comparePublishedAt, extractKeywords, generateId, estimateReadTime, normalizePublishedAt } from "./utils";
 import { globalCache, generateCacheKey } from "./cache";
 
 const parser = new Parser({
@@ -57,9 +57,10 @@ function normalizeItem(item: Record<string, unknown>, feed: RSSFeed): NewsArticl
   const url = typeof item.link === "string" ? item.link.trim() : "";
   if (!title || !isValidUrl(url)) return null;
 
-  const publishedAtValue = item.isoDate || item.pubDate || item.published || item["dc:date"] || item.updated;
-  const parsedDate = publishedAtValue ? new Date(String(publishedAtValue)) : new Date();
-  const publishedAt = Number.isNaN(parsedDate.getTime()) ? new Date().toISOString() : parsedDate.toISOString();
+  const publishedAt = normalizePublishedAt(
+    ...[item.isoDate, item.pubDate, item.published, item["dc:date"], item.updated]
+      .map((value) => (value ? String(value) : undefined)),
+  );
   const description = typeof item.contentSnippet === "string"
     ? item.contentSnippet
     : typeof item.summary === "string"
@@ -152,9 +153,7 @@ export async function getFastHomepageStories(limit = 39): Promise<AggregatedStor
 
   const feeds = selectHomepageFeeds();
   const results = await Promise.all(feeds.map((feed) => fetchFeed(feed)));
-  const articles = results.flat().sort(
-    (a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime(),
-  );
+  const articles = results.flat().sort((a, b) => comparePublishedAt(a.publishedAt, b.publishedAt));
   const stories = articles.slice(0, limit).map(toStory);
   globalCache.set(cacheKey, stories, FEED_CACHE_TTL);
   return stories;

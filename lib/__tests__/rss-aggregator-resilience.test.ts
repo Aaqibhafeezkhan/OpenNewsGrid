@@ -57,6 +57,21 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+it("normalizes item dates and leaves unusable ones empty", async () => {
+  fetchMock.mockImplementation(async () => ({ ok: true, text: async () => "<rss/>" }));
+  parser.parseString.mockImplementation(async () => ({
+    items: [
+      { title: "Offset", link: "https://example.com/1", pubDate: "Sun, 30 Aug 2026 10:00:00 +0200" },
+      { title: "Malformed", link: "https://example.com/2", pubDate: "soon" },
+      { title: "Missing", link: "https://example.com/3" },
+    ],
+  }));
+
+  const articles = await aggregator.fetchFeed(feed, 5);
+
+  expect(articles.map(({ publishedAt }) => publishedAt)).toEqual(["2026-08-30T08:00:00.000Z", "", ""]);
+});
+
 it("coalesces concurrent requests for the same feed", async () => {
   const response = deferred<Response>();
   fetchMock.mockReturnValue(response.promise);

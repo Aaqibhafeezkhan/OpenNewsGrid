@@ -1,6 +1,6 @@
 import { AggregatedStory, NewsArticle, NewsFilters } from "@/types";
 import { globalCache, generateCacheKey } from "./cache";
-import { calculateSimilarity, estimateReadTime, extractKeywords, generateId } from "./utils";
+import { calculateSimilarity, comparePublishedAt, estimateReadTime, extractKeywords, generateId } from "./utils";
 import { ALL_RSS_FEEDS, rssAggregator } from "./rss-aggregator";
 import { isValidHttpUrl } from "./url-utils";
 
@@ -53,8 +53,7 @@ export function cleanArticles(articles: NewsArticle[]): NewsArticle[] {
     .filter((article) => article.title?.trim() && isValidHttpUrl(article.url))
     .filter((article) => !article.id.startsWith("mock-"))
     .sort((a, b) => {
-      const publishedDifference =
-        new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
+      const publishedDifference = comparePublishedAt(a.publishedAt, b.publishedAt);
       if (publishedDifference !== 0) return publishedDifference;
 
       const sourceDifference = a.source.id.localeCompare(b.source.id);
@@ -190,7 +189,7 @@ class NewsAggregator {
         const scoreDifference = score(b) - score(a);
         if (scoreDifference !== 0) return scoreDifference;
 
-        const dateDifference = new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
+        const dateDifference = comparePublishedAt(a.publishedAt, b.publishedAt);
         if (dateDifference !== 0) return dateDifference;
 
         const sourceDifference = a.source.id.localeCompare(b.source.id);
@@ -280,7 +279,7 @@ class NewsAggregator {
       });
     }
 
-    return stories.sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
+    return stories.sort((a, b) => comparePublishedAt(a.publishedAt, b.publishedAt));
   }
 }
 

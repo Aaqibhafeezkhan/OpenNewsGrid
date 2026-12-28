@@ -1,10 +1,12 @@
 import Parser from "rss-parser";
 import { NewsArticle, NewsSource, RSSFeed } from "@/types";
 import {
+  comparePublishedAt,
   extractKeywords,
   estimateReadTime,
   generateId,
   getFlagEmoji,
+  normalizePublishedAt,
 } from "./utils";
 import { globalCache, generateCacheKey } from "./cache";
 
@@ -4793,7 +4795,7 @@ export class RSSAggregator {
     );
     const unique = articleGroups
       .flat()
-      .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
+      .sort((a, b) => comparePublishedAt(a.publishedAt, b.publishedAt))
       .filter((article, idx, self) => idx === self.findIndex((item) => item.title === article.title));
 
     if (unique.length > 0) globalCache.set(cacheKey, unique, this.CACHE_TTL);
@@ -4977,10 +4979,7 @@ export class RSSAggregator {
     ));
 
     const unique = allArticles
-      .sort(
-        (a, b) =>
-          new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime(),
-      )
+      .sort((a, b) => comparePublishedAt(a.publishedAt, b.publishedAt))
       .filter(
         (article, idx, self) =>
           idx === self.findIndex((a) => a.title === article.title),
@@ -5023,11 +5022,6 @@ export class RSSAggregator {
       imageUrl = fallbacks[source.category] || fallbacks["general"];
     }
 
-    let publishedAt = item.isoDate || item.pubDate;
-    if (!publishedAt) {
-      publishedAt = new Date().toISOString();
-    }
-
     return {
       id: `rss-${source.id}-${idx}-${Date.now()}`,
       title: title,
@@ -5047,7 +5041,7 @@ export class RSSAggregator {
       },
       author:
         item.creator || (item as { author?: string }).author || source.name,
-      publishedAt: publishedAt,
+      publishedAt: normalizePublishedAt(item.isoDate, item.pubDate),
       category: source.category,
       language: source.language,
       country: source.country,
