@@ -1,7 +1,8 @@
 import { Metadata } from "next";
 import Link from "next/link";
-import { ExternalLink, Rss } from "lucide-react";
+import { Download, ExternalLink, Rss } from "lucide-react";
 import { ALL_RSS_FEEDS } from "@/lib/rss-aggregator";
+import { OPML_FILENAME } from "@/lib/opml";
 import {
   SOURCE_FILTERS,
   filterSources,
@@ -96,9 +97,20 @@ export default async function SourcesPage({ searchParams }: SourcesPageProps) {
           </div>
         </form>
 
-        <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-6">
-          {matches.length} {matches.length === 1 ? "source" : "sources"}
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+          <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
+            {matches.length} {matches.length === 1 ? "source" : "sources"}
+          </h2>
+          <a
+            href="/api/sources/opml"
+            download={OPML_FILENAME}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg font-medium hover:bg-primary-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+          >
+            <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Download OPML
+            <span className="sr-only"> file of all configured sources for use in a feed reader</span>
+          </a>
+        </div>
         {matches.length === 0 ? (
           <p className="text-gray-600 dark:text-gray-300">
             No configured source matches these filters. Change one of them, or clear them to see every source.

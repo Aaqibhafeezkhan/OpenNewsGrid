@@ -11,7 +11,7 @@ A real-time global news aggregation platform built with Next.js 15, TypeScript, 
 - **Multi-Source Coverage**: NewsAPI, GNews, and 300+ RSS feeds
 - **Regional Browsing**: Browse by continent, country, or region
 - **Category Filtering**: 10 news categories with dedicated pages
-- **Source Directory**: `/sources` lists the configured RSS sources, with country, language, and category filters
+- **Source Directory**: `/sources` lists the configured RSS sources, with country, language, and category filters, and offers an OPML 2.0 download for other feed readers
 - **Search & Filters**: Full-text search with category, country, language, and date range filters
 - **Dark Mode**: Automatic theme switching with system preference detection
 - **Responsive Design**: Mobile-first design optimized for all devices
@@ -41,6 +41,7 @@ A real-time global news aggregation platform built with Next.js 15, TypeScript, 
 news-aggregator/
 ├── app/                    # Next.js App Router pages
 │   ├── api/news/          # API routes
+│   ├── api/sources/opml/  # OPML export of the source directory
 │   ├── [category]/        # Category pages (world, tech, business, etc.)
 │   ├── search/            # Search page
 │   ├── sources/           # Source directory
@@ -61,6 +62,7 @@ news-aggregator/
 │   ├── cache.ts           # Caching system
 │   ├── constants.ts       # Categories, countries, sources
 │   ├── news-aggregator.ts # Main aggregation logic
+│   ├── opml.ts            # OPML 2.0 export of the RSS sources
 │   ├── rss-aggregator.ts  # RSS feed aggregation (300+ feeds)
 │   └── web-crawler.ts     # Web crawler utilities
 ├── types/                 # TypeScript types
@@ -165,6 +167,12 @@ GET /api/news?action=search&q=climate&country=us
 ```
 
 A `page`, `limit` or `q` outside these limits, such as `page=0`, `limit=2abc` or `limit=51`, gets status 400 and an `error` that names the parameter.
+
+### `/api/sources/opml`
+
+Returns the configured RSS sources as an OPML 2.0 file for other feed readers. The response has `Content-Type: application/xml; charset=utf-8` and `Content-Disposition: attachment; filename="opennewsgrid-sources.opml"`.
+
+Each enabled source with a valid HTTP(S) feed URL is exported as an `<outline type="rss">` with its name (`text` and `title`), feed URL (`xmlUrl`) and homepage (`htmlUrl`) when available. Disabled entries, entries with a missing or invalid feed URL and duplicate feed URLs are left out. XML attributes and text are escaped, and characters XML 1.0 forbids are removed. The `/sources` page links to this route with a **Download OPML** action.
 
 ## Customization
 
