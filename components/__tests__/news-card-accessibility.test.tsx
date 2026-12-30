@@ -23,5 +23,7 @@ it("gives each story a named link with a visible keyboard-focus indicator", () =
   expect(markup).toContain('href="' + getArticleHref(article) + '"');
   expect(markup).toContain("focus-visible:ring-2");
   expect(markup).toContain("focus-visible:outline-none");
+  expect(markup).toContain('aria-label="Mark as read: ' + article.title + '"');
+  expect(markup).toContain('aria-pressed="false"');
   expect(markup).toContain("<h3");
 });

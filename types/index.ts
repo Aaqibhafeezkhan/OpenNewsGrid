@@ -12,6 +12,7 @@ export interface NewsArticle {
   language: string;
   country: string;
   keywords?: string[];
+  tags?: string[];
   relatedArticles?: string[];
 }
 

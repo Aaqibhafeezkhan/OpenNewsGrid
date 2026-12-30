@@ -1,13 +1,7 @@
 import Parser from "rss-parser";
-import { NewsArticle, NewsSource, RSSFeed } from "@/types";
-import {
-  comparePublishedAt,
-  extractKeywords,
-  estimateReadTime,
-  generateId,
-  getFlagEmoji,
-  normalizePublishedAt,
-} from "./utils";
+import { NewsArticle, RSSFeed } from "@/types";
+import { normalizeNewsArticle } from "./article-contract";
+import { comparePublishedAt } from "./utils";
 import { globalCache, generateCacheKey } from "./cache";
 
 const rssParser = new Parser({
@@ -22,6 +16,7 @@ const rssParser = new Parser({
     item: [
       "media:content",
       "media:thumbnail",
+      "media:group",
       "enclosure",
       "content:encoded",
       "content",
@@ -29,6 +24,8 @@ const rssParser = new Parser({
       "author",
       "creator",
       "dc:creator",
+      "dc:author",
+      "dc:subject",
       "dc:date",
       "published",
       "updated",
@@ -4741,7 +4738,7 @@ export class RSSAggregator {
       const parsed = await rssParser.parseString(await response.text());
       const articles: NewsArticle[] = [];
       parsed.items?.slice(0, limit).forEach((item, idx) => {
-        const article = this.transformRSSItem(item, feed.source, idx);
+        const article = this.transformRSSItem(item, feed, idx);
         if (article) articles.push(article);
       });
 
@@ -5015,83 +5012,23 @@ export class RSSAggregator {
 
   private transformRSSItem(
     item: Parser.Item,
-    source: NewsSource,
+    feed: RSSFeed,
     idx: number,
   ): NewsArticle | null {
-    if (!item.title) return null;
-
-    const title = item.title.trim();
-    const description =
-      item.contentSnippet || item.summary || item.content || "";
-
-    let imageUrl = this.extractImageFromRSS(item);
-    if (!imageUrl) {
-      const fallbacks: Record<string, string> = {
-        general:
-          "https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=800&q=80",
-        technology:
-          "https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&q=80",
-        business:
-          "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=800&q=80",
-        sports:
-          "https://images.unsplash.com/photo-1461896836934- voices-60c9d61d7b31?w=800&q=80",
-        science:
-          "https://images.unsplash.com/photo-1507413245164-6160d8298b31?w=800&q=80",
-        health:
-          "https://images.unsplash.com/photo-1505576399279-565b52d4ac71?w=800&q=80",
-        environment:
-          "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=800&q=80",
-      };
-      imageUrl = fallbacks[source.category] || fallbacks["general"];
-    }
-
-    return {
-      id: `rss-${source.id}-${idx}-${Date.now()}`,
-      title: title,
-      description: description.slice(0, 500),
-      content:
-        (item as { "content:encoded"?: string })["content:encoded"] ||
-        item.content,
-      url: item.link || source.url,
-      imageUrl: imageUrl,
-      source: {
-        id: source.id,
-        name: source.name,
-        url: source.url,
-        category: source.category,
-        language: source.language,
-        country: source.country,
-      },
-      author:
-        item.creator || (item as { author?: string }).author || source.name,
-      publishedAt: normalizePublishedAt(item.isoDate, item.pubDate),
-      category: source.category,
-      language: source.language,
-      country: source.country,
-      keywords: extractKeywords(`${title} ${description}`),
+    const fallbackImages: Record<string, string> = {
+      general: "https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=800&q=80",
+      technology: "https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&q=80",
+      business: "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=800&q=80",
+      science: "https://images.unsplash.com/photo-1507413245164-6160d8298b31?w=800&q=80",
+      health: "https://images.unsplash.com/photo-1505576399279-565b52d4ac71?w=800&q=80",
+      environment: "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=800&q=80",
     };
-  }
 
-  private extractImageFromRSS(item: Parser.Item): string | null {
-    const mediaContent = (
-      item as { "media:content"?: { $: { url: string }; url?: string } }
-    )["media:content"];
-    if (mediaContent?.$?.url) return mediaContent.$.url;
-    const mediaThumbnail = (item as any)["media:thumbnail"];
-    if (mediaThumbnail?.$?.url) return mediaThumbnail.$.url;
-
-    if (item.enclosure?.url && item.enclosure.type?.startsWith("image/")) {
-      return item.enclosure.url;
-    }
-
-    const content =
-      (item as { "content:encoded"?: string })["content:encoded"] ||
-      item.content ||
-      "";
-    const imgMatch = content.match(/<img[^>]+src="([^"]+)"/);
-    if (imgMatch) return imgMatch[1];
-
-    return null;
+    return normalizeNewsArticle(item, feed.source, {
+      id: "rss-" + feed.source.id + "-" + idx + "-" + Date.now(),
+      category: feed.category,
+      fallbackImageUrl: fallbackImages[feed.source.category] || fallbackImages.general,
+    });
   }
 }
 

@@ -99,7 +99,7 @@ it("opens a short-lived circuit after repeated source failures", async () => {
 
   expect(fetchMock).toHaveBeenCalledTimes(3);
   expect(warning).toHaveBeenCalledTimes(3);
-  expect(warning.mock.calls[0][0]).toContain('"event":"rss_feed_fetch"');
+  expect(warning.mock.calls[0][0]).toContain('"event":"rss_feed_fetch_failed"');
 });
 
 it("aborts a request when its caller disconnects", async () => {
@@ -115,4 +115,36 @@ it("aborts a request when its caller disconnects", async () => {
 
   await expect(request).resolves.toEqual([]);
   expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+
+it("normalizes publisher metadata through the shared article contract and rejects non-article links", async () => {
+  fetchMock.mockImplementation(async () => ({ ok: true, text: async () => "<rss/>" }));
+  parser.parseString.mockImplementation(async () => ({
+    items: [
+      { title: "Missing article link" },
+      {
+        title: "Normalized story",
+        link: "https://example.com/story",
+        description: "A publisher summary.",
+        "dc:creator": "Newsroom",
+        "dc:date": "Sun, 30 Aug 2026 10:00:00 +0200",
+        category: [{ _: "World" }, { $: { term: "Diplomacy" } }],
+        enclosure: { url: "https://example.com/story.jpg", type: "image/jpeg" },
+      },
+    ],
+  }));
+
+  const articles = await aggregator.fetchFeed(feed, 5);
+
+  expect(articles).toHaveLength(1);
+  expect(articles[0]).toMatchObject({
+    title: "Normalized story",
+    url: "https://example.com/story",
+    description: "A publisher summary.",
+    author: "Newsroom",
+    publishedAt: "2026-08-30T08:00:00.000Z",
+    imageUrl: "https://example.com/story.jpg",
+    tags: ["World", "Diplomacy"],
+  });
 });

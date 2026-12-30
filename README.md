@@ -15,6 +15,7 @@ A real-time global news aggregation platform built with Next.js 15, TypeScript, 
 - **Search & Filters**: Full-text search with category, country, language, and date range filters
 - **Dark Mode**: Automatic theme switching with system preference detection
 - **Responsive Design**: Mobile-first design optimized for all devices
+- **Reading List**: Mark stories as read and optionally hide read stories from the homepage. Read history is stored locally for up to 90 days (maximum 1,000 stories).
 
 ### News Sources
 
