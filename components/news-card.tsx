@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ResilientImage } from "@/components/resilient-image";
 import { Check, Clock, Copy, ExternalLink, Globe2 } from "lucide-react";
+import { isArticleRead, readReadStoryState, READ_STORIES_CHANGED_EVENT, setArticleRead, type ReadStoryState } from "@/lib/read-stories";
 import { NewsArticle, AggregatedStory } from "@/types";
 import { formatTimeAgo, estimateReadTime, truncateText, getFlagEmoji } from "@/lib/utils";
 import { getArticleHref, getSourceFavicon, isValidHttpUrl } from "@/lib/url-utils";
@@ -17,12 +18,25 @@ interface NewsCardProps {
 
 export function NewsCard({ article, story, variant = "default" }: NewsCardProps) {
   const [copyOutcome, setCopyOutcome] = useState<CopyOutcome | "idle">("idle");
+  const [readState, setReadState] = useState<ReadStoryState>({});
+  const [readSaveError, setReadSaveError] = useState(false);
 
   useEffect(() => {
     if (copyOutcome === "idle") return;
     const timer = setTimeout(() => setCopyOutcome("idle"), 2500);
     return () => clearTimeout(timer);
   }, [copyOutcome]);
+
+  useEffect(() => {
+    const syncReadState = () => setReadState(readReadStoryState());
+    syncReadState();
+    window.addEventListener(READ_STORIES_CHANGED_EVENT, syncReadState);
+    window.addEventListener("storage", syncReadState);
+    return () => {
+      window.removeEventListener(READ_STORIES_CHANGED_EVENT, syncReadState);
+      window.removeEventListener("storage", syncReadState);
+    };
+  }, []);
 
   const data = story || (article
     ? ({
@@ -52,6 +66,7 @@ export function NewsCard({ article, story, variant = "default" }: NewsCardProps)
   const canonicalUrl = isValidHttpUrl(data.primaryArticle.url)
     ? data.primaryArticle.url
     : null;
+  const markedRead = canonicalUrl ? isArticleRead(canonicalUrl, readState) : false;
   const favicon = getSourceFavicon(source.url);
   const content = (children: React.ReactNode) =>
     articleHref ? <Link href={articleHref} aria-label={`Read article: ${data.headline}`} className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">{children}</Link> : <div>{children}</div>;
@@ -69,6 +84,42 @@ export function NewsCard({ article, story, variant = "default" }: NewsCardProps)
         : copyOutcome === "unavailable"
           ? "Copy unavailable"
           : "";
+
+  const handleToggleRead = () => {
+    if (!canonicalUrl) return;
+    const next = setArticleRead(canonicalUrl, !markedRead);
+    if (!next) {
+      setReadSaveError(true);
+      return;
+    }
+    setReadState(next);
+    setReadSaveError(false);
+  };
+
+  const readButton = canonicalUrl ? (
+    <div className="absolute bottom-2 right-2 z-10 flex items-center gap-1">
+      <button
+        type="button"
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          handleToggleRead();
+        }}
+        aria-label={markedRead ? `Mark as unread: ${data.headline}` : `Mark as read: ${data.headline}`}
+        aria-pressed={markedRead}
+        title={markedRead ? "Mark as unread" : "Mark as read"}
+        className="inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-medium text-gray-700 shadow-sm ring-1 ring-black/5 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 dark:bg-gray-900/90 dark:text-gray-100"
+      >
+        {markedRead ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : null}
+        {markedRead ? "Read" : "Mark read"}
+      </button>
+      {readSaveError ? (
+        <span role="alert" className="rounded bg-red-700 px-2 py-1 text-[10px] text-white">
+          Could not save read status
+        </span>
+      ) : null}
+    </div>
+  ) : null;
 
   const copyButton = canonicalUrl ? (
     <div className="absolute right-2 top-2 z-10 flex items-center gap-1">
@@ -136,6 +187,7 @@ export function NewsCard({ article, story, variant = "default" }: NewsCardProps)
           </div>,
         )}
         {copyButton}
+        {readButton}
       </article>
     );
   }
@@ -156,6 +208,7 @@ export function NewsCard({ article, story, variant = "default" }: NewsCardProps)
           </div>,
         )}
         {copyButton}
+        {readButton}
       </article>
     );
   }
@@ -173,6 +226,7 @@ export function NewsCard({ article, story, variant = "default" }: NewsCardProps)
           </div>,
         )}
         {copyButton}
+        {readButton}
       </article>
     );
   }
@@ -198,6 +252,7 @@ export function NewsCard({ article, story, variant = "default" }: NewsCardProps)
         </>,
       )}
       {copyButton}
+        {readButton}
     </article>
   );
 }
