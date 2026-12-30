@@ -72,3 +72,38 @@ it("does not cache an empty homepage after upstream feed failures", async () => 
   expect(fetchFeed).toHaveBeenCalledTimes(1);
   expect(cache.set).not.toHaveBeenCalled();
 });
+
+it("excludes stale, invalid, and implausibly future items from the homepage latest feed", async () => {
+  const now = Date.now();
+  const article = (id: string, publishedAt: string) => ({
+    id,
+    title: `Story ${id}`,
+    description: "An article.",
+    url: `https://example.com/${id}`,
+    imageUrl: "",
+    source: {
+      id: "example",
+      name: "Example News",
+      url: "https://example.com",
+      category: "general",
+      language: "en",
+      country: "us",
+    },
+    publishedAt,
+    category: "general",
+    language: "en",
+    country: "us",
+  });
+  fetchFeed.mockResolvedValue([
+    article("fresh", new Date(now - 2 * 60 * 60 * 1000).toISOString()),
+    article("stale", new Date(now - 50 * 60 * 60 * 1000).toISOString()),
+    article("future", new Date(now + 60 * 60 * 1000).toISOString()),
+    article("invalid", "not-a-date"),
+  ]);
+  cache.get.mockReturnValue(undefined);
+
+  const stories = await getFastHomepageStories(10);
+
+  expect(stories.map((story) => story.id)).toEqual(["fresh"]);
+  expect(cache.set).toHaveBeenCalledTimes(1);
+});
