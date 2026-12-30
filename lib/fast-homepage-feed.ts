@@ -2,6 +2,7 @@ import { AggregatedStory, NewsArticle, RSSFeed } from "@/types";
 import { GLOBAL_RSS_FEEDS, rssAggregator } from "./rss-aggregator";
 import { comparePublishedAt, estimateReadTime } from "./utils";
 import { globalCache, generateCacheKey } from "./cache";
+import { filterCurrentArticles, LATEST_NEWS_MAX_AGE_MS } from "./freshness";
 
 const HOMEPAGE_FEED_COUNT = 24;
 const HOMEPAGE_CACHE_TTL = 5 * 60 * 1000;
@@ -63,7 +64,8 @@ export async function getFastHomepageStories(limit = 39): Promise<AggregatedStor
 
   const feeds = selectHomepageFeeds();
   const results = await Promise.all(feeds.map((feed) => rssAggregator.fetchFeed(feed, 5)));
-  const articles = results.flat().sort((a, b) => comparePublishedAt(a.publishedAt, b.publishedAt));
+  const articles = filterCurrentArticles(results.flat(), LATEST_NEWS_MAX_AGE_MS)
+    .sort((a, b) => comparePublishedAt(a.publishedAt, b.publishedAt));
   const stories = articles.slice(0, limit).map(toStory);
   if (stories.length > 0) globalCache.set(cacheKey, stories, HOMEPAGE_CACHE_TTL);
   return stories;

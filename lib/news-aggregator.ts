@@ -3,6 +3,7 @@ import { globalCache, generateCacheKey } from "./cache";
 import { calculateSimilarity, comparePublishedAt, estimateReadTime, extractKeywords, generateId } from "./utils";
 import { ALL_RSS_FEEDS, rssAggregator } from "./rss-aggregator";
 import { isValidHttpUrl } from "./url-utils";
+import { BREAKING_NEWS_MAX_AGE_MS, filterCurrentArticles, filterPlausibleArticles, LATEST_NEWS_MAX_AGE_MS } from "./freshness";
 
 const CACHE_TTL = 5 * 60 * 1000;
 const MAX_FEEDS = 60;
@@ -153,6 +154,10 @@ class NewsAggregator {
       articles = await this.fetchRSSFeeds(undefined, fetchWindow, limitPerFeed, signal);
     }
 
+    // Invalid or implausibly future publication dates are never presented as news.
+    // A deliberate date-range request may still retrieve older, otherwise valid stories.
+    articles = filterPlausibleArticles(articles);
+    
     if (filters.language) {
       articles = articles.filter((article) => article.language === filters.language);
     }
@@ -175,6 +180,10 @@ class NewsAggregator {
     if (filters.query) {
       const query = filters.query.toLowerCase().trim();
       articles = articles.filter((article) => `${article.title} ${article.description}`.toLowerCase().includes(query));
+    }
+
+    if (!hasDateRange) {
+      articles = filterCurrentArticles(articles, LATEST_NEWS_MAX_AGE_MS);
     }
 
     if (filters.sortBy === "relevance" && filters.query) {
@@ -207,12 +216,10 @@ class NewsAggregator {
     const cached = globalCache.get<NewsArticle[]>(cacheKey);
     if (cached) return cached;
 
-    const articles = cleanArticles(await this.fetchRSSFeeds(undefined, Math.max(limit * 4, 30), 5, signal))
-      .filter((article) => {
-        const age = Date.now() - new Date(article.publishedAt).getTime();
-        return age >= 0 && age <= 24 * 60 * 60 * 1000;
-      })
-      .slice(0, limit);
+    const articles = filterCurrentArticles(
+      cleanArticles(await this.fetchRSSFeeds(undefined, Math.max(limit * 4, 30), 5, signal)),
+      BREAKING_NEWS_MAX_AGE_MS,
+    ).slice(0, limit);
 
     if (articles.length > 0) globalCache.set(cacheKey, articles, 60 * 1000);
     return articles;
@@ -234,12 +241,18 @@ class NewsAggregator {
   }
 
   async getNewsByCountry(countryCode: string, page = 1, limit = 30): Promise<NewsArticle[]> {
-    const articles = await this.fetchRSSByCountry(countryCode, Math.max(page * limit, limit));
+    const articles = filterCurrentArticles(
+      await this.fetchRSSByCountry(countryCode, Math.max(page * limit, limit)),
+      LATEST_NEWS_MAX_AGE_MS,
+    );
     return paginate(articles, page, limit);
   }
 
   async getNewsByRegion(regionId: string, page = 1, limit = 50): Promise<NewsArticle[]> {
-    const articles = await this.fetchRSSByRegion(regionId, Math.max(page * limit, limit));
+    const articles = filterCurrentArticles(
+      await this.fetchRSSByRegion(regionId, Math.max(page * limit, limit)),
+      LATEST_NEWS_MAX_AGE_MS,
+    );
     return paginate(articles, page, limit);
   }
 
