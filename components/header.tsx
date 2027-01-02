@@ -134,6 +134,15 @@ export function Header() {
             >
               Sources
             </Link>
+            <Link
+              href="/saved"
+              className={cn(
+                "text-gray-600 dark:text-gray-300 hover:text-primary dark:hover:text-white font-medium",
+                pathname === "/saved" && "text-primary dark:text-white",
+              )}
+            >
+              Saved
+            </Link>
             {REGIONS.slice(0, 4).map((region) => (
               <Link
                 key={region.id}
@@ -150,6 +159,18 @@ export function Header() {
       {isMenuOpen && (
         <div className="lg:hidden bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 max-h-[80vh] overflow-y-auto">
           <div className="px-4 py-4 space-y-4">
+            <Link
+              href="/saved"
+              className={cn(
+                "block px-3 py-2 rounded-lg text-sm font-medium transition-colors",
+                pathname === "/saved"
+                  ? "bg-primary text-white"
+                  : "text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700",
+              )}
+              onClick={() => setIsMenuOpen(false)}
+            >
+              Saved stories
+            </Link>
             <div>
               <h3 className="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
                 Categories
